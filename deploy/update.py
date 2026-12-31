@@ -2,6 +2,7 @@
 """Host-side update for an installed MatterScout gateway. Python 3.9+, no tokens."""
 
 from contextlib import closing
+import fcntl
 import hashlib
 import http.client
 import io
@@ -9,7 +10,11 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import ssl
+import stat
+import struct
+import time
 import subprocess
 import sys
 import tempfile
@@ -98,10 +103,8 @@ def download(metadata, output):
         raise UpdateError("The download does not match GitHub's size and SHA-256 digest.")
 
 
-def update(current, image, check):
-    installed = version(current)
+def lookup(installed):
     arch = architecture()
-    print(f"MatterScout {current} installed. Checking {REPO} for updates…", flush=True)
     data = io.BytesIO()
     fetch(LATEST, 2 * 1024 * 1024, data)
     release = json.loads(data.getvalue())
@@ -112,15 +115,26 @@ def update(current, image, check):
     latest = release["tag_name"][1:]
     candidate = version(latest)
     if candidate <= installed:
-        if candidate == installed:
+        return latest, None, None
+    name = f"matterscout-{latest}-linux-{arch}.run"
+    return latest, asset(release, name, 128 * 1024 * 1024), asset(release, "SHA256SUMS", 64 * 1024)
+
+
+def update(current, image, check):
+    installed = version(current)
+    print(f"MatterScout {current} installed. Checking {REPO} for updates…", flush=True)
+    latest, installer, checksums = lookup(installed)
+    if "MATTERSCOUT_EXPECTED_RELEASE" in os.environ:
+        if (not installer or latest != os.environ["MATTERSCOUT_EXPECTED_RELEASE"]
+                or installer[2] != os.environ.get("MATTERSCOUT_EXPECTED_DIGEST")):
+            raise UpdateError("The release changed. Check again before installing.")
+    if not installer:
+        if latest == current:
             print("Already up to date.")
         else:
             print(f"Installed version is newer than {latest}. Keeping {current}.")
         return
-
-    name = f"matterscout-{latest}-linux-{arch}.run"
-    installer = asset(release, name, 128 * 1024 * 1024)
-    checksums = asset(release, "SHA256SUMS", 64 * 1024)
+    name = installer[0].rsplit("/", 1)[1]
     print(f"MatterScout {latest} available. {RELEASES}/tag/v{latest}", flush=True)
     if check:
         print("Back up your gateway, then run matterscout update to install.")
@@ -146,12 +160,140 @@ def update(current, image, check):
     print(f"Updated MatterScout from {current} to {latest}.")
 
 
-if __name__ == "__main__":
-    if (len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["--check"])
-            or not re.fullmatch("[a-f0-9]{64}", sys.argv[2])):
+# The dashboard has no Podman socket, user bus or installer mount. This
+# listener accepts a small closed set of operations on one Unix socket
+# created for this service invocation. No caller-supplied URLs or commands.
+UNIT = "matterscout.service"
+JOB = "matterscout-maintenance.service"
+
+
+def submit(task, image, offer=None):
+    # Run outside the controller unit so stopping the old gateway cannot
+    # cancel the installer halfway through its rollback protection.
+    args = ["systemd-run", "--user", "--quiet", "--collect", "--unit=" + JOB,
+            "--property=Type=exec", "--property=RuntimeMaxSec=1800", "--",
+            sys.executable, "-I", str(Path(__file__).resolve()), "--perform", task, image]
+    if offer:
+        args += list(offer)
+    submitted = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=12)
+    return "accepted" if submitted.returncode == 0 else "unavailable"
+
+
+def perform(task, image, *offer):
+    if not re.fullmatch("[0-9a-f]{64}", image):
+        raise UpdateError("Invalid image ID.")
+    # Give the browser a chance to receive the response before a requested stop.
+    time.sleep(2)
+    base = Path.home() / ".local/share/matterscout"
+
+    def verify_pin():
+        if (base / "image-id").read_text().strip().removeprefix("sha256:") != image:
+            raise UpdateError("The installation has changed. Check its status.")
+
+    if task == "stop" and not offer:
+        # Serialize with a manual upgrade. Otherwise an installer could restart
+        # this controller after it has been stopped to move its identity.
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open(base / "install.lock", flags), "rb") as lock:
+            info = os.fstat(lock.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+                raise UpdateError("Invalid installation lock.")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise UpdateError("Installation in progress. Check its status before moving.") from None
+            verify_pin()
+            subprocess.run(["systemctl", "--user", "disable", UNIT], check=True, timeout=60)
+            subprocess.run(["systemctl", "--user", "stop", UNIT], check=True, timeout=120)
+    elif task == "install" and len(offer) == 2:
+        verify_pin()
+        latest, digest = offer
+        version(latest)
+        if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+            raise UpdateError("Missing installer digest.")
+        # The public launcher checks its installation receipt once more.
+        subprocess.run([Path.home() / ".local/bin/matterscout", "update"],
+                       env=dict(os.environ, MATTERSCOUT_EXPECTED_RELEASE=latest,
+                                MATTERSCOUT_EXPECTED_DIGEST=digest),
+                       stdin=subprocess.DEVNULL, check=True)
+    else:
+        raise UpdateError("Unknown maintenance operation.")
+
+
+class Control:
+    def __init__(self, current, image):
+        self.current = version(current)
+        self.image = image
+        self.offer = None
+
+    def request(self, line):
+        if line == "check":
+            self.offer = None
+            latest, installer, _ = lookup(self.current)
+            if version(latest) <= self.current:
+                return "current"
+            self.offer = (latest, installer[2], time.monotonic() + 600)
+            return "available " + latest
+        if line == "stop":
+            return submit("stop", self.image)
+        if self.offer and line == "install " + self.offer[0]:
+            offer, self.offer = self.offer, None
+            if time.monotonic() < offer[2]:
+                return submit("install", self.image, offer[:2])
+        return "stale"
+
+    def respond(self, conn):
+        conn.settimeout(3)
+        # Only processes running as the owner on the host, including the
+        # unprivileged image's mapped UID 0, may use the private socket.
+        _, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        if uid != os.geteuid():
+            return
+        with conn.makefile("rb") as reader:
+            raw = reader.readline(64)
+        if not raw.endswith(b"\n"):
+            return
+        try:
+            result = self.request(raw[:-1].decode("ascii"))
+        except (OSError, ValueError, RecursionError, UpdateError, http.client.HTTPException,
+                subprocess.SubprocessError):
+            result = "unavailable"
+        conn.sendall((result + "\n").encode("ascii"))
+
+    def serve(self, path):
+        os.umask(0o077)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(str(path))
+            os.chmod(path, 0o600)
+            server.listen(2)
+            while True:
+                with server.accept()[0] as conn:
+                    try:
+                        self.respond(conn)
+                    except OSError:
+                        pass
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--perform"] and len(args) in (3, 5):
+        perform(*args[1:])
+    elif (len(args) == 4 and args[0] == "--control"
+          and re.fullmatch("[0-9a-f]{64}", args[2])):
+        Control(args[1], args[2]).serve(args[3])
+    elif (len(args) in (2, 3) and args[2:] in ([], ["--check"])
+          and re.fullmatch("[0-9a-f]{64}", args[1])):
+        update(args[0], args[1], args[2:] == ["--check"])
+    else:
         sys.exit("Use matterscout update [--check].")
+
+
+if __name__ == "__main__":
     try:
-        update(sys.argv[1], sys.argv[2], sys.argv[3:] == ["--check"])
+        main()
+    except subprocess.SubprocessError:
+        sys.exit("MatterScout: the maintenance request failed. Check the user service status.")
     except UpdateError as error:
         sys.exit(f"MatterScout: {error}")
     except ssl.SSLError:

@@ -1,29 +1,56 @@
 # Security and private data
 
-MatterScout runs on a trusted, single-owner Linux host. Access can affect physical devices. Only grant it to people, scripts and agents you trust with those controls.
+Use a trusted Linux host and a dedicated, unprivileged account. Anyone signed in to the dashboard can control devices, change settings, grant agent access and export the gateway.
 
 ## Report an issue privately
 
-On GitHub, use **Security and quality → Report a vulnerability** if the repository offers it. See [GitHub's private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). If the option is missing, open an issue asking only for a private contact. Leave sensitive details out of the public issue.
+Use **Report a vulnerability** if available. See [GitHub’s private reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Otherwise, open a public issue asking only for a private contact.
 
-Include the affected revision, expected behavior, observed impact and a minimal example with fictional data. Keep credentials, QR labels, household details and raw gateway state out of the report.
+In the private report, include the version or commit, expected behavior, impact and a minimal example with fictional data. Omit credentials, QR labels, household details, raw logs, backups and gateway state.
 
 ## Protect your gateway
 
-- **Installation.** Use a dedicated, unprivileged account. The managed installer and `./install.sh` store private data in `~/.local/share/matterscout/state/`. A [native build](docs/installation.md#build-and-test) uses `state/` in its working directory. Keep this directory at mode `0700`. Protect the launcher, binaries, scripts and [backups](docs/operations.md#back-up-the-gateway).
-- **Downloads.** [get.sh](get.sh) runs code from the main branch and checks the GitHub release against `SHA256SUMS` from the same repository. The standalone `matter-gw update` command uses a copy of that script embedded in the binary. Review the script first or [download and verify a specific version](docs/installation.md#manual-download) before installing.
-- **Setup dashboard.** The setup, sample and missing-radio pages require no login. Keep them on loopback. The sample home is shared by visitors to that process. Enter only fictional data. Stopping it clears the sample home. Pairing, agent access and real controls require a configured gateway.
-- **Updates.** On a managed gateway, only an explicit [update command](docs/operations.md#update-an-installation) contacts GitHub for release checks. It sends no credentials, installed version or household data. GitHub sees ordinary request metadata including your IP address. The updater trusts the public `8ff/MatterScout` repository over HTTPS and verifies the installer against GitHub's asset digest and the release's `SHA256SUMS`. Both come from the same release authority. For a separate [build attestation check](docs/installation.md#quick-install), verify the installer manually before running it.
-- **Network.** The package publishes the dashboard and HTTP MCP on `127.0.0.1:5580`. The router management API on port `8081` stays inside the container. A native build also exposes this API on host loopback. It has no sign-in and can expose Thread credentials to other local users. For remote access, [tunnel only port 5580](docs/operations.md#remote-dashboard-and-mcp).
-- **Browsers and agents.** A signed-in browser can change settings and control devices. An agent grant can read inventory and change or delete rules, including rules that trigger notifications. A remote model may receive names, readings and rules. The local stdio bridge uses the gateway owner's permissions. For access limited to the advertised tools, give the agent [HTTP access](docs/agents.md) without shell or filesystem access.
-- **Notifications.** Treat Slack webhooks as credentials. A [local handler](docs/notifications.md#install-a-local-handler) can access gateway data. Review its code, keep its directory private and treat incoming labels and messages as untrusted text.
-- **Pairing.** Treat QR labels and setup numbers as private. For a hidden terminal prompt, use `~/.local/bin/matterscout pair --hidden` or `./target/release/matter-gw pair --hidden` for a native build. Pairing checks the [bundled production trust snapshot](src/native/trust/README.md) locally. It does not check current revocations online.
-- **Device support.** The optional [support report](docs/dashboard.md#request-support-for-a-device) identifies the model, versions and capabilities. Review it before sharing. A description alone is enough for a public issue. Keep logs, screenshots with real names and raw MCP inventory private.
+- **Storage.** Keep `~/.local/share/matterscout/state/` private (mode `0700`). Native gateways use `state/` in their working directory. Protect the launcher, binaries and scripts too.
+- **Network.** Keep the dashboard and HTTP MCP on `127.0.0.1:5580`. [Forward only that port over SSH](docs/operations.md#remote-dashboard-and-mcp). The managed gateway keeps the router API on port `8081` inside its container. Native gateways also expose it on host loopback, where other users can read Thread credentials without signing in.
+- **Setup.** USB status and sample pages require no login. Demo visitors share temporary data, so use fictional information. Browser setup and import require a separate one-time code from the terminal. It expires in 10 minutes.
+- **Pairing.** Keep QR labels and setup numbers private. Use `~/.local/bin/matterscout pair --hidden` or the native binary’s `pair --hidden` prompt. Pairing uses a [local trust snapshot](src/native/trust/README.md) and does not check revocations online.
+- **Notifications.** Protect Slack webhooks as credentials. [Local handlers](docs/notifications.md#install-a-local-handler) can read gateway data. Review their code, restrict directory access and treat labels and messages as untrusted input.
+- **Support.** Review [optional device reports](docs/dashboard.md#request-support-for-a-device) before sharing. They can identify the model, versions and capabilities. Keep logs, household screenshots and raw MCP inventory private.
+
+### Browser and agent access
+
+A signed-in browser can check for updates and confirm installation on supported gateways. Stopping and disabling a managed gateway for a move requires a matching export from that browser session within the last 15 minutes. Confirm the download finished before stopping.
+
+[MCP agents](docs/agents.md) can read inventory and edit or delete rules, including notification rules. Remote models may receive names, readings and rules. Agent tools cannot install updates, stop the gateway or export backups. The local stdio bridge uses the owner’s permissions. To limit agents to these tools, use HTTP without shell, filesystem or controller socket access.
+
+### Backups and moves
+
+[Encrypted exports](docs/operations.md#back-up-the-gateway) include the controller identity, Thread credentials, access records, notification secrets and local scripts. Use a unique passphrase of at least 12 characters and at most 256 bytes. Store it separately. There is no reset. Keep older unencrypted archives private. The import wizard accepts only encrypted MatterScout exports.
+
+**Import only trusted backups.** Restored handlers can run with gateway permissions after startup. [Stop the original gateway](docs/operations.md#move-to-another-linux-host) and move its USB radio. Never run two copies of the same controller.
+
+Restoring preserves the original expiry times for browser sessions, pending codes, invites and temporary agent access. Permanent keys never expire. A new installer sign-in code replaces any pending browser code. **Older backups can restore revoked access and unexpired invitations used after export.** Check the destination clock, review access, revoke unwanted grants again and make a fresh backup.
+
+### Downloads and updates
+
+The [quick install](docs/installation.md#quick-install) runs [get.sh](get.sh) from `main`. Standalone updates use an embedded copy. Both check the download against the release’s `SHA256SUMS`.
+
+[Managed updates](docs/operations.md#update-an-installation) also check GitHub’s asset digest. Both checks rely on the same GitHub repository, `8ff/MatterScout`. To verify the build separately, [check the attestation](docs/installation.md#manual-download) before installing.
+
+Update checks contact GitHub over HTTPS only on request from the dashboard or terminal. GitHub sees your IP address and ordinary request metadata. MatterScout sends no credentials, installed version or household data.
 
 ## If access is shared accidentally
 
-On a packaged gateway, run `~/.local/bin/matterscout auth status`. Revoke a leaked invite or key with `~/.local/bin/matterscout auth revoke ID`. Use `~/.local/bin/matterscout auth logout` to sign out every browser. For a native build, replace `~/.local/bin/matterscout auth` with `./matter-ai`.
+Run these commands as the account that installed the managed gateway.
 
-Browser and agent access are independent. Review existing rules and settings after revoking access. A rule can stay enabled after its author disconnects.
+| Action | Command |
+| --- | --- |
+| List agent and invite IDs and browser count | `~/.local/bin/matterscout auth status` |
+| Revoke a key or invite | `~/.local/bin/matterscout auth revoke ID` |
+| Sign out all browsers and cancel pending codes | `~/.local/bin/matterscout auth logout` |
 
-Replace a leaked webhook at its provider before updating Settings. If a controller identity or Thread dataset is exposed, restrict access to the affected host and backups. Revoking dashboard access does not change those network credentials.
+For a standalone installation, substitute `~/.local/bin/matter-gw auth` in the gateway’s working directory. For a source build, substitute `./matter-ai` in the checkout.
+
+Signing out browsers leaves agent access intact. Review settings and rules after revoking access. Rules can remain active after their author disconnects.
+
+Replace exposed webhooks at the provider and in **Settings**. If the controller identity or Thread dataset leaks, restrict access to the host and backups. Revoking dashboard access leaves network credentials unchanged.

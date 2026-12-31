@@ -42,6 +42,8 @@ impl Command {
     pub(in crate::native) fn prefix() -> &'static str {
         if crate::container::enabled() {
             "~/.local/bin/matterscout auth"
+        } else if crate::standalone() {
+            "~/.local/bin/matter-gw auth"
         } else {
             "./matter-ai"
         }

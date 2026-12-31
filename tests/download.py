@@ -74,7 +74,7 @@ def main():
 
         def run(*args, ok=True, native=False):
             requests.write_text("")
-            command = [link, "update"] if native else ["/bin/sh", "-s", "--", *args]
+            command = [link, "update", *args] if native else ["/bin/sh", "-s", "--", *args]
             proc = subprocess.run(command, input=b"" if native else SCRIPT.read_bytes(),
                                   cwd=root, env=env, capture_output=True, timeout=15,
                                   start_new_session=True)
@@ -85,6 +85,8 @@ def main():
         assert not run("--help")[1] and not run("--unknown", ok=False)[1]
         assert not run("--gateway", "--binary", ok=False)[1]
         assert not run("--binary", "--no-start", ok=False)[1]
+        manifest.write_text(make_asset(root, "0.1.1", "amd64", gateway=True))
+        assert len(run("--gateway", ok=False)[1]) == 1
         for invalid in ("0.1.0", "1.00.0", "1.0.1234567890"):
             manifest.write_text(make_asset(root, invalid, "amd64"))
             assert run(ok=False)[1] == ["SHA256SUMS"]
@@ -144,7 +146,13 @@ def main():
                     run("--update-from", "1.2.9", ok=False)
                 assert link.resolve() == installed
             manifest.write_text(make_asset(root, "1.2.10", arch))
-            run("--update-from", "1.2.9")
+            out, log = run("--check-from", "1.2.9")
+            assert out.strip() == "available 1.2.10" and log == ["SHA256SUMS"]
+            run("--install-release", "1.2.9", "1.2.11", ok=False)
+            assert link.resolve() == installed
+            run("--install-release", "1.2.9", "1.2.10")
+            out, log = run("--check-from", "1.2.10")
+            assert out.strip() == "current" and log == ["SHA256SUMS"]
             assert link.resolve() != installed and installed.is_file()
             assert "1.2.10" in str(link.resolve()) and launcher.read_text() == "managed"
             link.unlink()
@@ -167,6 +175,7 @@ def main():
                 assert link.resolve() == slot / "matter-gw"
                 assert link.read_bytes() == binary.read_bytes()
                 assert (slot / "notices/RUST-NOTICES.txt").is_file()
+                assert run("--check", native=True) == ("current\n", ["SHA256SUMS"])
                 assert run(native=True)[1] == ["SHA256SUMS"]
             else:
                 slot.mkdir()
@@ -174,6 +183,9 @@ def main():
                 link.symlink_to(slot / "matter-gw")
             env.update(VERSION="99.1.0")
             manifest.write_text(make_asset(root, "99.1.0", arch))
+            previous = link.resolve()
+            assert run("--check", native=True) == ("available 99.1.0\n", ["SHA256SUMS"])
+            assert link.resolve() == previous
             assert "Installed" in run(native=True)[0]
             assert "99.1.0" in str(link.resolve()) and launcher.read_text() == "managed"
     print("Binary install and update passed on both fixture architectures.")

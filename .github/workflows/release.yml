@@ -142,10 +142,33 @@ jobs:
             echo "Refusing to replace a newer release."
             exit 1
           fi
+          docs="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
+          notes=(--generate-notes)
+          if [[ $tag == v0.1.2 ]]; then
+            # The two earlier releases keep their original, attested history.
+            # Supply notes directly instead of comparing across histories.
+            notes=()
+            cat > ../notes.md <<EOF
+          **Move your gateway to another Linux host.** Export an encrypted backup in Settings, stop the old gateway and connect its USB radio to the new host. Select **Import backup** during setup. [What transfers and how to verify the move]($docs/docs/operations.md#move-to-another-linux-host).
+
+          - Build and preview automation rules without writing JSON.
+          - Check Thread and Bluetooth status, scan for nearby accessories and manage browser access from the dashboard.
+          - Review and install updates from Settings on a managed service or standalone installation.
+
+          **Upgrading from v0.1.0 or v0.1.1?** [Preserve your existing data and update from the terminal]($docs/docs/operations.md#update-an-installation) before exporting.
+          EOF
+          else
+            : > ../notes.md
+          fi
+          cat >> ../notes.md <<EOF
+
+          [Try the dashboard]($docs/README.md#try-it-without-hardware) · [Install a gateway]($docs/docs/installation.md#quick-install) · [Download the standalone binary]($docs/README.md#standalone-binary)
+
+          Choose **amd64** for Intel or AMD PCs and **arm64** for a 64-bit Raspberry Pi or ROCK Pi.
+          EOF
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --target "$GITHUB_SHA" --title "MatterScout $tag" --generate-notes \
-            --notes "Start the [dashboard without hardware](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#try-it-without-hardware), [download just the binary](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#download-just-the-binary) or [install a gateway](https://github.com/$GITHUB_REPOSITORY/blob/$tag/docs/installation.md#quick-install). Choose amd64 for Intel and AMD PCs or arm64 for a 64-bit Raspberry Pi or ROCK Pi. Back up your gateway before [updating](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#update)." \
-            ./matterscout-* SHA256SUMS
+            --target "$GITHUB_SHA" --title "MatterScout $tag" "${notes[@]}" \
+            --notes-file ../notes.md ./matterscout-* SHA256SUMS
           id=$(gh api "$api/releases" | jq -r --arg tag "$tag" '.[] | select(.draft and .tag_name == $tag) | .id')
           [[ $id =~ ^[0-9]+$ ]]
           gh api "$api/releases/$id/assets" --jq '.[] | [.digest, .name] | join("  ")' | sort > ../uploaded

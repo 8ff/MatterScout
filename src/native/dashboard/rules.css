@@ -32,8 +32,9 @@
 .rule-page{position:relative}
 .rule-page .heading{min-height:2.8rem;padding-right:9rem}
 .new-rule>summary{position:absolute;right:0;top:0}
-.rule-page summary,.rule-reference summary{list-style:none}
-.rule-page summary::-webkit-details-marker,.rule-reference summary::-webkit-details-marker{display:none}
+.rule-page summary,.rule-reference summary,.advanced-rule>summary{list-style:none}
+.rule-page summary::-webkit-details-marker,.rule-reference summary::-webkit-details-marker,
+.advanced-rule>summary::-webkit-details-marker{display:none}
 .new-rule[open]>summary{background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .new-rule[open]>summary svg{transform:rotate(45deg)}
 .rule+.rule,.new-rule[open]+.rule,.new-rule[open]+.empty{margin-top:1rem}
@@ -174,3 +175,22 @@ section:not(.rule-page):has(>.rule-reference){position:relative;max-width:58rem;
 @supports not (field-sizing:content){
   @media(max-width:35rem){.json-form textarea{min-height:12rem}}
 }
+
+.rule-choice{display:grid;gap:.9rem;grid-template-columns:minmax(0,1fr);margin:.9rem 0}
+.rule-choice label{display:grid;gap:.5rem;font-weight:600;min-width:0}
+.rule-choice select{
+  font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--control);
+  min-width:0;width:100%;max-width:100%;min-height:2.9rem;border-radius:.47rem;padding:.55rem
+}
+.rule-choice select:focus{outline:2px solid var(--accent);outline-offset:3px}
+.rule-choice fieldset{min-width:0;display:flex;align-items:center;gap:.65rem 1.15rem;flex-wrap:wrap;padding:.8rem;border:1px solid var(--control);border-radius:.47rem}
+.rule-choice legend{font-weight:600}
+.rule-choice fieldset label{display:flex;align-items:center}
+.rule-choice input[type=checkbox]{width:1.25rem;min-height:1.25rem;flex:none;accent-color:var(--accent)}
+.rule-choice button{justify-self:start}
+.action-editor{max-width:44rem;display:grid;grid-template-columns:minmax(0,1fr);gap:1rem}
+.action-editor .rule-choice{margin:0}
+.advanced-rule{margin-top:.8rem;border-top:1px solid var(--line)}
+.advanced-rule>summary{color:var(--accent);font-weight:600;padding:.8rem 0}
+.advanced-rule>summary::before{content:"+ ";margin-right:.4rem}
+.advanced-rule[open]>summary::before{content:"− "}

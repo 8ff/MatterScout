@@ -9,13 +9,15 @@ const COOKIE: &str = "gw_browser";
 
 pub(super) struct Gate {
     pub store: Store,
+    pub(super) saved: Cell<Option<(Digest, Instant, crate::native::transfer::Receipt)>>,
+    pub(super) moving: Cell<Option<Instant>>,
     login_csrf: String,
     #[cfg(test)]
     signed_in_fixture: bool,
 }
 
 pub(super) struct Browser {
-    session: Digest,
+    pub(super) session: Digest,
     pub view: auth::View,
 }
 
@@ -25,6 +27,14 @@ pub(super) enum Change {
         next: String,
     },
     Logout(Digest),
+    LogoutAll(Digest),
+    BrowserCode(Digest),
+    ExistingKey {
+        session: Digest,
+        revision: u64,
+        name: String,
+        key: Zeroizing<String>,
+    },
     Create {
         invite: bool,
         session: Digest,
@@ -48,6 +58,8 @@ impl Gate {
     pub fn new(dir: impl AsRef<std::path::Path>) -> Self {
         Self {
             store: Store::new(dir),
+            saved: Cell::default(),
+            moving: Cell::default(),
             login_csrf: random_hex(),
             #[cfg(test)]
             signed_in_fixture: false,
@@ -160,6 +172,32 @@ impl Gate {
                     Err(_) => unavailable(),
                 }
             }
+            Change::LogoutAll(session) => {
+                match blocking::unblock(move || store.logout_all(&session)).await {
+                    Ok(()) => session_redirect("/", "", 0),
+                    Err(_) => unavailable(),
+                }
+            }
+            Change::BrowserCode(session) => {
+                match blocking::unblock(move || store.issue_code(Some(&session))).await {
+                    Ok(code) => {
+                        let html = Zeroizing::new(dashboard::browser_code(theme, &code));
+                        themed_response("200 OK", "", &html, theme)
+                    }
+                    Err(_) => unavailable(),
+                }
+            }
+            Change::ExistingKey {
+                session,
+                revision,
+                name,
+                key,
+            } => match blocking::unblock(move || store.add_key(&session, revision, &name, &key))
+                .await
+            {
+                Ok(()) => redirect("/settings#agents"),
+                Err(_) => redirect("/settings?result=access#agents"),
+            },
             Change::Create {
                 session,
                 revision,
@@ -201,6 +239,23 @@ impl Browser {
         let session = self.session;
         let change = match path {
             "/auth/logout" => Change::Logout(session),
+            "/auth/browser" => Change::BrowserCode(session),
+            "/auth/logout-all"
+                if fields
+                    .remove("confirm")
+                    .as_deref()
+                    .is_some_and(|v| v == "all") =>
+            {
+                Change::LogoutAll(session)
+            }
+            "/auth/add-key" => Change::ExistingKey {
+                session,
+                revision: decimal(&fields.remove("revision").ok_or(BAD)?)?,
+                name: fields
+                    .remove("name")
+                    .map_or_else(String::new, |v| v.to_string()),
+                key: fields.remove("key").ok_or(BAD)?,
+            },
             "/auth/create" | "/auth/invite" => Change::Create {
                 invite: path == "/auth/invite",
                 session,

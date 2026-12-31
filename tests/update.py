@@ -2,17 +2,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Run the installed CLI against a disposable HTTPS release, optionally with a real .run."""
 
+import fcntl
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
 import runpy
+import socket
 import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 from unittest.mock import patch
 
@@ -113,6 +116,93 @@ def run(*args, rc=0, current=CURRENT, **changes):
     return text
 
 
+def dashboard_control():
+    # Exercise the installed helper over the same private socket as the UI.
+    # The temporary user service manager records arguments and never acts.
+    control = runtime / "control"
+    action = root / "requested"
+    stub = commands / "systemd-run"
+    stub.write_text('#!/bin/sh\nset -eu\nprintf "%s\\n" "$@" > "$REQUEST"\n')
+    stub.chmod(0o700)
+    control_env = dict(env, REQUEST=str(action))
+    with subprocess.Popen([sys.executable, "-I", updater, "--control", CURRENT, PIN, control],
+                          env=control_env, stdin=subprocess.DEVNULL) as process:
+        try:
+            for _ in range(150):
+                if control.is_socket():
+                    break
+                assert process.poll() is None
+                time.sleep(.02)
+            assert control.is_socket() and control.stat().st_mode & 0o777 == 0o600
+
+            def ask(text):
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(5)
+                    client.connect(str(control))
+                    client.sendall(text.encode() + b"\n")
+                    return client.recv(128).decode().strip()
+
+            assert ask("install " + target) == "stale"
+            assert ask("restart") == "stale" and not action.exists()
+            assert ask("check") == "available " + target
+            assert ask("install 1.2.3.4") == "stale" and not action.exists()
+            assert ask("install " + target) == "accepted"
+            args = action.read_text().splitlines()
+            assert "--user" in args and "--unit=matterscout-maintenance.service" in args
+            assert args[-5:] == ["--perform", "install", PIN, target, "sha256:" + digest(package)]
+            assert ask("install " + target) == "stale"  # no replay
+            assert ask("stop") == "accepted"
+            assert action.read_text().splitlines()[-3:] == ["--perform", "stop", PIN]
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+    control.unlink()
+    # Never run a real host service command, even on failure.
+    with patch.dict(os.environ, {"HOME": str(home)}), patch("time.sleep"), patch("subprocess.run") as invoke:
+        lock = base / "install.lock"
+        lock.touch(mode=0o600)
+
+        def rejected(image, message):
+            try:
+                helper["perform"]("stop", image)
+            except helper["UpdateError"] as error:
+                assert message in str(error)
+            else:
+                raise AssertionError("Unexpected migration stop")
+            invoke.assert_not_called()
+
+        # A manual installer owns this lock until activation/rollback finishes.
+        with lock.open("rb") as installer:
+            fcntl.flock(installer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            rejected(PIN, "Installation in progress")
+            rejected("c" * 64, "Installation in progress")
+        rejected("c" * 64, "installation has changed")
+
+        def ensure_locked(*args, **kwargs):
+            with lock.open("rb") as contender:
+                try:
+                    fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return
+            raise AssertionError("Installer lock released before service stop")
+
+        invoke.side_effect = ensure_locked
+        helper["perform"]("stop", PIN)
+        invoke.side_effect = None
+        with lock.open("rb") as installer:
+            fcntl.flock(installer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert [c.args[0] for c in invoke.call_args_list] == [
+            ["systemctl", "--user", operation, "matterscout.service"] for operation in ("disable", "stop")
+        ]
+        invoke.reset_mock()
+        helper["perform"]("install", PIN, target, "sha256:" + digest(package))
+        assert invoke.call_args.args[0] == [launcher, "update"]
+        assert invoke.call_args.kwargs["env"]["MATTERSCOUT_EXPECTED_RELEASE"] == target
+    assert "release changed" in run("update", rc=1, MATTERSCOUT_EXPECTED_RELEASE=target,
+                                    MATTERSCOUT_EXPECTED_DIGEST="sha256:" + "0"*64)
+    assert requests == [API] and not applied.exists()
+
+
 if os.geteuid() == 0:
     raise SystemExit("Run as a regular user.")
 if len(sys.argv) > 2:
@@ -188,6 +278,7 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Release
                XDG_RUNTIME_DIR=str(runtime), SSL_CERT_FILE=str(cert), PATH=f"{commands}:/usr/bin:/bin")
 
     publish()
+    dashboard_control()
     other = "arm64" if host.machine == "x86_64" else "amd64"
     metadata["assets"][0]["name"] = f"matterscout-{target}-linux-{other}.run"
     assert "Expected exactly one" in run("update", "--check", rc=1) and requests == [API]

@@ -220,7 +220,7 @@ where
     }
 }
 
-fn load(dir: &Path) -> Result<Labels> {
+pub(super) fn load(dir: &Path) -> Result<Labels> {
     let path = dir.join(FILE);
     match path.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Labels::new()),

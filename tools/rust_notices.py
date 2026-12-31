@@ -146,20 +146,22 @@ def main():
     lines = []
     sources = []
     apache = (PROJECT / "src/native/LICENSE-rs-matter").read_text().rstrip("\r\n")
-    mit = None
-    for p, role, digest, data in packages():
+    registry = list(packages())
+    # This crate ships the unadorned MIT terms without a project header.
+    # Look them up before processing packages in alphabetical order.
+    mit = next(legal_texts(p, data)[0]["LICENSE-MIT"]
+               for p, _, _, data in registry if p["name"] == "linux-raw-sys")
+    require(mit.startswith("Permission is hereby granted"), "Review MIT template")
+    for p, role, digest, data in registry:
         name, version = p["name"], p["version"]
         ident = f"{name}-{version}"
         files, credits = legal_texts(p, data)
-        if name == "linux-raw-sys":
-            # This crate includes the unadorned MIT terms without a project header.
-            mit = files["LICENSE-MIT"]
-            require(mit.startswith("Permission is hereby granted"), "Review MIT template")
-        if ident == "void-1.0.2":
-            # This archive names its author and declares MIT, with no standalone text.
-            require(mit and p["license"] == "MIT", "Review void license")
+        if ident in {"cookie-factory-0.3.3", "void-1.0.2"}:
+            # These archives name their authors and declare MIT without a standalone text.
+            require(p["authors"] and p["license"] == "MIT", f"Review {ident} license")
             files["MIT terms"] = mit
-            credits.append("Author listed in Cargo.toml: " + p["authors"][0].split("<")[0].strip())
+            for author in p["authors"]:
+                credits.append("Author listed in Cargo.toml: " + author.split("<")[0].strip())
         has_license = any(
             k.lower().startswith(("licen", "copying", "unlicense"))
             or k in {"MIT terms", "src/lib.rs header", p["license_file"]}
@@ -169,7 +171,7 @@ def main():
             # Some published packages omit their workspace's license file.
             require(p["license"] in {
                 "Apache-2.0", "MIT OR Apache-2.0", "Apache-2.0 OR MIT",
-                "MIT/Apache-2.0", "BlueOak-1.0.0 OR MIT OR Apache-2.0",
+                "MIT/Apache-2.0", "Apache-2.0/MIT", "BlueOak-1.0.0 OR MIT OR Apache-2.0",
             }, f"Review missing license for {ident}")
             files["Apache-2.0 terms"] = apache
         counts[role] += 1

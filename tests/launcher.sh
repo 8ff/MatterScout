@@ -7,6 +7,7 @@ cd "$(dirname -- "$0")/.."
 bash -n deploy/matterscout
 python3 -I - <<'PY'
 import fcntl
+import hashlib
 import http.server
 import json
 import os
@@ -49,7 +50,10 @@ if mode == "cleanup":
 if cmd == "info":
     print("false crun" if mode == "rootful" else "true crun")
 elif cmd == "image":
-    assert args == ["exists", "b" * 64]
+    if args[0] == "inspect" and mode == "managed":
+        print("1.0.0")
+    else:
+        assert args == ["exists", "b" * 64]
 elif cmd == "container":
     if args[0] == "exists":
         if mode == "uncertain":
@@ -60,6 +64,20 @@ elif cmd == "container":
     else:
         assert args[-1] in (cid, "matterscout")
         print(json.dumps([json.loads(record.read_text())]))
+elif cmd == "run" and mode in ("setup", "import"):
+    assert "--rm" in args and "--log-driver=none" in args
+    host, dest = args[args.index("--volume") + 1].split(":")
+    work = pathlib.Path(host)
+    assert dest == "/work" and work.parent == root / ".local/share/matterscout"
+    if mode == "setup":
+        assert args[-2:] == ["import", "--first-start"]
+        (work / ".create-new").touch()
+    else:
+        assert args[-3:] == ["import", "/work/backup.tar.age", "--passphrase-stdin"]
+        assert "--network=none" in args
+        (work / "state/otbr/thread").mkdir(parents=True)
+        (work / "state/native").mkdir()
+        (work / "state/native/identity.bin").write_bytes(b"fixture")
 elif cmd == "run":
     if (root/"tun").exists():
         assert args[-2:] == ["b" * 64, "radio-wait"] and "--network=slirp4netns" in args
@@ -93,6 +111,11 @@ elif cmd == "create":
         host, dest, *opts = spec.split(":")
         assert host.startswith(str(root)) and pathlib.Path(host).exists()
         mounts.append(dict(Type="bind",Source=host,Destination=dest,RW="ro" not in opts))
+    control = [mount for mount in mounts if mount["Destination"] == "/host/control"]
+    assert bool(control) == (mode == "managed")
+    if control:
+        assert len(control) == 1 and not control[0]["RW"]
+        assert pathlib.Path(control[0]["Source"]).is_socket()
     net, = [a.split("=", 1)[1] for a in args if a.startswith("--network=")]
     assert "enable_ipv6=true" in net
     ports = {"5580/tcp": [{"HostIp": "127.0.0.1", "HostPort":"5580"}]}
@@ -105,7 +128,7 @@ elif cmd == "create":
         time.sleep(0.4)
     print(cid)
 elif cmd == "exec":
-    if os.isatty(0) and os.isatty(1) and "pair" in args:
+    if os.isatty(0) and os.isatty(1) and ("pair" in args or "set-key" in args):
         assert args.pop(1) == "-t"
     assert args[:5] == ["-i","--workdir","/work",cid,"/usr/local/bin/matterscout"]
     if args[5:] == ["mcp"]:
@@ -118,7 +141,7 @@ elif cmd == "start":
     obj["State"]["Running"] = True
     record.write_text(json.dumps(obj))
     (root / "started").touch()
-    if mode == "exit":
+    if mode in ("exit", "managed"):
         sys.exit(78)
     while record.exists():
         time.sleep(0.02)
@@ -273,9 +296,33 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
             finally:
                 if p.poll() is None:
                     os.killpg(p.pid, signal.SIGKILL)
-    # Only the installer writes the marker. The image verifies its contents.
+    # A cancelled or staged initial setup must never authorize a network.
+    awaiting = state/".awaiting-setup"
+    awaiting.mkdir(mode=0o700)
+    cancelled = subprocess.run([entry, "start"], env=env, capture_output=True, timeout=10)
+    assert cancelled.returncode == 78 and b"setup" in cancelled.stderr
+    assert awaiting.exists() and not (state/".starting").exists()
+    # Only standalone setup and import should print manual service steps.
     pending = state/".starting"
-    pending.mkdir(mode=0o700)
+    (base/"install.lock").touch(mode=0o600)
+    start_command = b"systemctl --user daemon-reload && systemctl --user enable --now matterscout.service"
+    for direct in (True, False):
+        args = [entry, "setup"]
+        if direct:
+            args = ["bash", "-ec", 'exec 8<"$HOME/.local/share/matterscout/install.lock"; '
+                    'flock -n 8; exec "$1" setup', "installer", entry]
+        master, slave = os.openpty()
+        try:
+            setup = subprocess.run(args, env=dict(env,SIM="setup"), stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=slave, timeout=8, check=True)
+        finally:
+            os.close(master)
+            os.close(slave)
+        assert (start_command in setup.stdout) == (not direct)
+        assert (b"~/.local/bin/matterscout login" in setup.stdout) == (not direct)
+        assert pending.is_dir() and not awaiting.exists()
+        if direct:
+            pending.rename(awaiting)
     restart()
     assert pending.is_dir() and not list(pending.iterdir())
     pending.rmdir()
@@ -289,6 +336,44 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
     (state/"native").mkdir()
     restart()
     assert not pending.exists()
+    # A user unit receives only this launch's read-only control socket.
+    # Test both the installation receipt and helper cleanup with mock services.
+    manager = root / "systemctl"
+    manager.write_text('#!/bin/sh\nset -eu\ncat "$HOME/unit.pid"\n')
+    manager.chmod(0o700)
+    transient = root / "systemd-run"
+    transient.write_text("#!/bin/sh\nexit 99\n")
+    transient.chmod(0o700)
+    unit = root / ".config/systemd/user/matterscout.service"
+    installed = root / ".local/bin/matterscout"
+    updater = base / "update.py"
+    for source, path in ((Path(entry), installed), (Path("deploy/update.py"), updater),
+                         (Path("deploy/matterscout.service"), unit)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(source.read_bytes())
+    installed.chmod(0o700)
+    receipt = base / "installed.sha256"
+    receipt.write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f}\n"
+                               for f in (installed, unit, pin, updater)))
+    unit_env = dict(env, SIM="managed", INVOCATION_ID="e" * 32)
+    managed = ["bash", "-c", 'echo $$ > "$HOME/unit.pid"; exec "$1" start', "fixture", str(installed)]
+    result = subprocess.run(managed, env=unit_env, capture_output=True, timeout=15)
+    assert result.returncode == 78, result.stderr
+    assert not record.exists() and not list(runtime.iterdir())
+    # The receipt stores the literal install paths, even when the data
+    # resides on another volume and Podman sees its canonical location.
+    storage = root / "alternate-storage"
+    base.parent.rename(storage)
+    base.parent.symlink_to(storage)
+    result = subprocess.run(managed, env=unit_env, capture_output=True, timeout=15)
+    assert result.returncode == 78, result.stderr
+    assert not record.exists() and not list(runtime.iterdir())
+    updater.write_text("raise AssertionError()\n")
+    result = subprocess.run(managed, env=unit_env, capture_output=True, timeout=15)
+    assert result.returncode == 1 and b"edited" in result.stderr
+    assert not record.exists() and not list(runtime.iterdir())
+    base.parent.unlink()
+    storage.rename(base.parent)
     # A stop during container creation must not leave anything running.
     with subprocess.Popen([entry,"start"], env=dict(env,SIM="interrupted")) as creating:
         for _ in range(300):
@@ -328,13 +413,17 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
                     assert json.loads(run(cmd,"--help")) == [cmd,"--help"]
                 master, slave = os.openpty()
                 try:
-                    for cmd in ("pair", "mcp"):
-                        subprocess.run([entry,cmd,"--help"], env=env, stdin=slave, stdout=slave,
+                    for args in (["pair", "--help"], ["mcp", "--help"], ["auth", "set-key", "fixture"]):
+                        subprocess.run([entry, *args], env=env, stdin=slave, stdout=slave,
                                        timeout=6, check=True)
-                        assert json.loads(os.read(master, 256)) == [cmd,"--help"]
+                        assert json.loads(os.read(master, 256)) == args
+                    redirected = subprocess.run([entry, "auth", "set-key", "fixture"], env=env,
+                                                stdin=slave, capture_output=True, timeout=6)
+                    assert redirected.returncode == 1 and b"hidden" in redirected.stderr and not redirected.stdout
                 finally:
                     os.close(master)
                     os.close(slave)
+                assert json.loads(run("auth", "set-key", "fixture")) == ["auth", "set-key", "fixture"]
                 payload = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
                 assert run("mcp", data=payload) == payload
                 original = record.read_text()
@@ -407,6 +496,11 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
     state.rename(base/"disconnected")
     run("start", rc=78, restore=True)
     assert not state.exists()
+    archive = root / "fixture.age"
+    archive.write_bytes(b"fixture")
+    instructions = run("import", str(archive), "--passphrase-stdin", mode="import")
+    assert start_command in instructions and b"~/.local/bin/matterscout login" in instructions
+    assert (state / "native/identity.bin").read_bytes() == b"fixture"
     dashboard.shutdown()
 print("Launcher passed startup, state, ownership, command, readiness and shutdown checks.")
 PY

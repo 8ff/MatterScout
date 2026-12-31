@@ -80,8 +80,8 @@ fn setup_form(html: &mut String, token: &str) {
 <form class="edit setup-manual" method="post" action="/pair" autocomplete="off">
 <input type="hidden" name="csrf" value="{token}">
 <label for="code">Matter setup code or QR text</label>
-<input id="code" name="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required maxlength="1024" placeholder="Type code or paste MT: text" aria-describedby="format">
-<small id="format">Your code stays visible. Numbers can include spaces and dashes. Keep all MT: punctuation.</small>
+<input id="code" name="code" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required maxlength="1024" placeholder="Type code or paste MT: text" aria-describedby="format">
+<small id="format">Your code is hidden. Numbers can include spaces and dashes. Keep all MT: punctuation.</small>
 <div class="row"><button class="primary">Start pairing {}</button><a href="/">Cancel</a></div>
 </form>
 <details class="setup-photo"><summary>
@@ -94,7 +94,10 @@ fn setup_form(html: &mut String, token: &str) {
 <input id="photo" type="file" name="photo" accept="image/png,image/jpeg" required aria-describedby="photo-format">
 <small id="photo-format">JPEG or PNG, up to 8 MB and 25 megapixels. The gateway reads the photo locally and discards it.</small>
 <div class="row"><button class="primary">Pair from photo</button></div>
-</form></details></div></article>
+</form></details>
+<form class="edit" method="post" action="/pair/scan"><input type="hidden" name="csrf" value="{token}">
+<small>Not sure whether the device is in pairing mode? Listen for nearby Matter devices over Bluetooth for 10 seconds.</small>
+<div class="row"><button>Scan nearby devices</button></div></form></div></article>
 <p class="setup-note">MatterScout uses Bluetooth for setup and Thread for control. Wi-Fi-only devices are unsupported. Setup codes stay out of URLs, device names and gateway logs.</p>"#,
         icon("arrow")
     )

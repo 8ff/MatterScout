@@ -3,6 +3,7 @@
 """Start the release image with its defaults on an ephemeral loopback port."""
 
 import argparse
+import html as html_text
 import http.client
 from pathlib import Path
 import re
@@ -18,7 +19,7 @@ def exercise(port, status_pipe=None):
     host = "127.0.0.1:5580"
     session = ""
 
-    def request(path, status=200, form=None, origin=None):
+    def request(path, status=200, form=None, origin=None, destination=None):
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         try:
             headers = {"Host": host, "Cookie": session}
@@ -34,7 +35,7 @@ def exercise(port, status_pipe=None):
             assert response.getheader("Cache-Control") == "no-store"
             assert "<script" not in html.lower() and 'id="login-code"' not in html
             if status == 303:
-                location = "/?result=updated" if path == "/power" else "/"
+                location = destination or ("/?result=updated" if path == "/power" else "/")
                 assert response.getheader("Location") == location
             return html, response.getheader("Set-Cookie")
         finally:
@@ -92,6 +93,29 @@ def exercise(port, status_pipe=None):
     assert "mesh-plot" in mesh and "Sample map" in mesh and "Start live" not in mesh
     rules, _ = request("/rules")
     assert "Demo mode" in rules and "/settings#notifications" not in rules
+    # Preview without saving, then reuse the normal versioned editor on save.
+    catalog = re.search(r'name="catalog" value="([a-f0-9]{16})"', rules)[1]
+    event = re.search(r'<option value="(\d+)">Press Button 1 once on BILRESA dual button</option>', rules)[1]
+    fields = dict(csrf=token, id="", version="", catalog=catalog, event=event)
+    request("/rules/compose", 403, dict(fields, csrf="wrong"))
+    actions, _ = request("/rules/compose", 200, fields)
+    choice = re.search(r'<option value="(off-\d+)">Turn off Closet light</option>', actions)[1]
+    assert 'name="delay"' not in actions and 'name="message"' not in actions
+    draft = dict(fields, power=choice, name="Evening & rest")
+    request("/rules/draft", 400, dict(draft, save="true"))
+    request("/rules/draft", 422, dict(draft, power="on-99"))
+    preview, _ = request("/rules/draft", 200, draft)
+    assert "Review rule" in preview and "Evening &amp; rest" in preview
+    assert "Evening &amp; rest" not in request("/rules")[0]
+    rule = html_text.unescape(re.search(r'name="rule" value="([^"]+)"', preview)[1])
+    save = dict(csrf=token, id="", version="", catalog=catalog, rule=rule)
+    request("/rules/json", 303, save, destination="/rules?result=saved")
+    assert "Evening &amp; rest" in request("/rules")[0]
+    check_light("on")
+    request("/demo/press", 303, dict(csrf=token, node=7, button=1))
+    check_light("off")
+    for route in ("/backup/export", "/gateway/check", "/gateway/install", "/gateway/stop", "/pair/scan"):
+        request(route, 403, dict(csrf=token))
     assert 'action="/auth/' not in request("/settings")[0]
     _, expired = request("/setup", 303)
     assert "Max-Age=0" in expired

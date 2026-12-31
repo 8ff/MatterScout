@@ -41,34 +41,44 @@ pub(super) struct Journal {
     entries: Vec<Entry>,
 }
 
+/// Validate the journal without performing startup cleanup on the source.
+pub(super) fn validate_backup(dir: &Path) -> Result<usize> {
+    Ok(read_entries(dir)?.len())
+}
+
+fn read_entries(dir: &Path) -> Result<Vec<Entry>> {
+    let path = dir.join(FILE);
+    let meta = match path.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        result => result?,
+    };
+    ensure!(
+        meta.is_file() && meta.mode() & 0o7777 == 0o600 && meta.nlink() == 1,
+        "Expected a private countdown file with mode 0600"
+    );
+    ensure!(meta.len() <= LIMIT as u64, "Countdown file too large");
+    let mut data = Vec::new();
+    File::open(path)?
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut data)?;
+    ensure!(data.len() <= LIMIT, "Countdown file too large");
+    let entries: Vec<Entry> =
+        serde_json::from_slice(&data).context("Invalid motion countdown journal")?;
+    let mut targets = HashSet::new();
+    ensure!(
+        entries.iter().all(|e| targets.insert(e.group.target)),
+        "Duplicate countdown target"
+    );
+    Ok(entries)
+}
+
 impl Journal {
     pub(super) fn open(dir: &Path, saved: &[Rule]) -> Result<Self> {
         let mut journal = Self {
             dir: dir.to_owned(),
             entries: Vec::new(),
         };
-        let path = dir.join(FILE);
-        let meta = match path.symlink_metadata() {
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(journal),
-            result => result?,
-        };
-        ensure!(
-            meta.is_file() && meta.mode() & 0o7777 == 0o600 && meta.nlink() == 1,
-            "Expected a private countdown file with mode 0600"
-        );
-        ensure!(meta.len() <= LIMIT as u64, "Countdown file too large");
-        let mut data = Vec::new();
-        File::open(path)?
-            .take(LIMIT as u64 + 1)
-            .read_to_end(&mut data)?;
-        ensure!(data.len() <= LIMIT, "Countdown file too large");
-        let mut entries: Vec<Entry> =
-            serde_json::from_slice(&data).context("Invalid motion countdown journal")?;
-        let mut targets = HashSet::new();
-        ensure!(
-            entries.iter().all(|e| targets.insert(e.group.target)),
-            "Duplicate countdown target"
-        );
+        let mut entries = read_entries(dir)?;
         let now = SystemTime::now();
         let original = entries.len();
         entries.retain(|e| e.recent(now) && e.group == Shutoff::new(e.group.target, saved));

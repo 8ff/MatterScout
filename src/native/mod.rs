@@ -30,6 +30,7 @@ mod runner;
 mod settings;
 mod store;
 mod support;
+pub(crate) mod transfer;
 mod watch;
 mod web;
 

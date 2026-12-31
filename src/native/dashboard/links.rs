@@ -334,7 +334,7 @@ fn hidden(csrf: &str, record: Option<&Record>) -> String {
     hidden_key(csrf, record.map(Record::key).as_ref())
 }
 
-fn hidden_key(csrf: &str, key: Option<&Key>) -> String {
+pub(super) fn hidden_key(csrf: &str, key: Option<&Key>) -> String {
     let (id, version) = key.map_or(("", ""), |r| (r.id.as_str(), r.version.as_str()));
     format!(
         r#"<input type="hidden" name="csrf" value="{}"><input type="hidden" name="id" value="{}"><input type="hidden" name="version" value="{}">"#,
@@ -368,7 +368,7 @@ pub(super) fn reference(html: &mut String, data: &Snapshot) {
 fn catalog(html: &mut String, data: &Snapshot, directory: &Directory) {
     if data.demo {
         html.push_str(r#"<details class="rule-reference"><summary>Devices and examples</summary>
-<div class="rule-guide"><p>The wall switch already controls the closet light. To try a new rule, copy this example into <strong>New rule</strong>, then check and save it. On <a href="/">Devices</a>, turn the light off and choose <strong>Press 1</strong> on <strong>BILRESA dual button</strong>.</p>
+<div class="rule-guide"><p>This example turns on the closet light with a second switch.</p>
 <div class="rule-examples"><pre tabindex="0" dir="ltr"><code>{
   "when": {
     "device": "BILRESA dual button",
@@ -482,10 +482,18 @@ pub(super) fn json_form(
     .unwrap();
 }
 
-fn composer(html: &mut String, token: &str, catalog: &str) {
-    write!(html,r#"<details class="new-rule"><summary class="primary">{}<span>New rule</span></summary>
-<article class="rule composer"><h3>New rule</h3><p class="hint">Check syntax previews the rule. Save enables it for the next matching event.</p>"#,icon("plus")).unwrap();
-    json_form(html, token, None, "", catalog);
+fn composer(html: &mut String, data: &Snapshot, token: &str, directory: &Directory) {
+    write!(
+        html,
+        r#"<details class="new-rule"><summary class="primary">{}<span>New rule</span></summary>
+<article class="rule composer"><h3>New rule</h3>"#,
+        icon("plus")
+    )
+    .unwrap();
+    builder::choose(html, data, token, directory, None);
+    html.push_str(r#"<details class="advanced-rule"><summary>Write JSON</summary>"#);
+    json_form(html, token, None, "", directory.version());
+    html.push_str("</details>");
     html.push_str("</article></details>");
 }
 
@@ -533,7 +541,7 @@ fn item(
     let edit = if data.preview {
         "View JSON"
     } else {
-        "Edit JSON"
+        "Edit rule"
     };
     write!(html, r#"<details class="rule-code"><summary>{}{edit}<span class="sr"> for {title}</span></summary>
 <div class="rule-body"><small>{origin}</small>"#, icon("code")).unwrap();
@@ -546,7 +554,10 @@ fn item(
         )
         .unwrap();
     } else {
+        builder::choose(html, data, token, directory, Some(record));
+        html.push_str(r#"<details class="advanced-rule"><summary>Edit JSON</summary>"#);
         json_form(html, token, Some(&record.key()), &text, directory.version());
+        html.push_str("</details>");
         write!(
             html,
             r#"<details class="remove"><summary>Remove rule<span class="sr"> {title}</span></summary>
@@ -585,7 +596,7 @@ pub(super) fn editor(html: &mut String, data: &Snapshot, token: &str) {
     let directory = Directory::new(&data.cards);
     catalog(html, data, &directory);
     if !data.preview {
-        composer(html, token, directory.version());
+        composer(html, data, token, &directory);
     }
     if data.rules.is_empty() {
         write!(
@@ -711,10 +722,8 @@ mod tests {
         let html = page(&data);
         for forbidden in [
             "<script",
-            "<select",
             "/rules/button",
             "/rules/motion",
-            "<option",
             "<details class=\"rule-code\" open",
             "&quot;3-2&quot;",
             "&quot;4-1&quot;",
@@ -733,6 +742,10 @@ mod tests {
             "Hall detects motion",
             "Turn off after 120 seconds without motion",
             "Devices and examples",
+            "Choose an event",
+            "Choose action",
+            "Write JSON",
+            "Edit rule",
             "&quot;button&quot;: &quot;Button 2&quot;",
             "&quot;event&quot;: &quot;double_press&quot;",
             "&quot;turn_off&quot;: &quot;Reading light&quot;",
@@ -744,7 +757,7 @@ mod tests {
         ] {
             assert!(html.contains(text), "missing {text}");
         }
-        assert_eq!(html.matches("action=\"/rules/").count(), 7);
+        assert_eq!(html.matches("action=\"/rules/").count(), 10);
         assert_eq!(
             html.matches("name=\"check\" value=\"true\">Check syntax")
                 .count(),
@@ -765,11 +778,11 @@ mod tests {
                 directory.version()
             ))
             .count(),
-            3
+            6
         );
-        assert_eq!(html.matches(&hidden("csrf&token", None)).count(), 1);
+        assert_eq!(html.matches(&hidden("csrf&token", None)).count(), 2);
         for record in &data.rules {
-            assert_eq!(html.matches(&hidden("csrf&token", Some(record))).count(), 3);
+            assert_eq!(html.matches(&hidden("csrf&token", Some(record))).count(), 4);
             assert!(html.contains(&format!(
                 ">{}</textarea>",
                 escape(&directory.pretty(record))

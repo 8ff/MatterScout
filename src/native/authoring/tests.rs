@@ -90,7 +90,13 @@ fn documentation_rule_examples_preview_against_the_sample_inventory() -> Result<
             assert!(directory.preview(&change, &[]).is_some(), "{page}");
             previews += 1;
         }
-        assert!(previews > 0, "No rule examples found in {page}");
+        // The quick start uses the form. The linked guides carry the
+        // copyable examples. Check any JSON added to the README as well.
+        if page == "README" {
+            assert!(markdown.contains("](docs/rules.md)"));
+        } else {
+            assert!(previews > 0, "No rule examples found in {page}");
+        }
     }
     Ok(())
 }

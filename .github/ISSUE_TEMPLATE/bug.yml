@@ -4,9 +4,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        For an unrecognized device or a missing control, choose **Device support request**.
+        For an unrecognized device or a missing control, reading or event, choose **Device support request**.
 
-        **This issue is public.** Keep setup codes, QR photos, private links, webhooks, household names and network details out of it. See `SECURITY.md` for private reports.
+        **This issue is public.** Omit setup codes, QR labels, credentials, private links, webhooks, household names and network details. For security issues, follow `SECURITY.md`.
   - type: dropdown
     id: area
     attributes:
@@ -26,25 +26,25 @@ body:
     id: version
     attributes:
       label: MatterScout version or commit
-      description: Use `~/.local/bin/matterscout --version` with a running package, `./target/release/matter-gw --version` for a native build, or give the release or short commit ID.
+      description: Run `~/.local/bin/matterscout --version` for a managed gateway or `~/.local/bin/matter-gw --version` for a standalone install. You can also give the release, image tag or short commit ID.
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: Include Linux distribution, CPU architecture, relevant hardware and firmware. Omit serial numbers and radio addresses.
+      description: Include your Linux distribution, CPU architecture, hardware models and firmware versions. Omit serial numbers and radio addresses.
   - type: textarea
     id: steps
     attributes:
       label: How can we reproduce it?
-      description: Use fictional names for any rules. Say if this happens in the simulator or on physical devices.
+      description: List the steps and say whether you used sample devices, the simulator or real hardware. Use fictional names and readings.
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
       label: Expected and observed behavior
-      description: A short redacted error is more useful than a full log. Never attach a state directory or backup.
+      description: Explain what you expected and what happened. Include only a short, redacted error. Never attach full logs, gateway state or backups.
     validations:
       required: true

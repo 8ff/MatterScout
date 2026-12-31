@@ -12,13 +12,22 @@ use rs_matter::transport::{
 use crate::stack;
 
 pub fn list() -> Result<()> {
+    let entries = summary()?;
+    if entries.is_empty() {
+        println!("No active Matter service registrations on this Thread router.");
+    } else {
+        println!("Thread registrations  •  a lease can remain after power loss");
+        for line in entries {
+            println!("{line}");
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn summary() -> Result<Vec<String>> {
     let services = stack::thread_services()?;
     let nodes = browse(&services)?;
-    if nodes.is_empty() {
-        println!("No active Matter service registrations on this Thread router.");
-        return Ok(());
-    }
-    println!("Thread registrations  •  a lease can remain after power loss");
+    let mut entries = Vec::new();
     let mut last = None;
     let mut group = 0;
     for (fabric, node) in nodes {
@@ -26,9 +35,9 @@ pub fn list() -> Result<()> {
             group += 1;
             last = Some(fabric);
         }
-        println!("fabric {group}  node {node}  registered");
+        entries.push(format!("fabric {group}  node {node}  registered"));
     }
-    Ok(())
+    Ok(entries)
 }
 
 #[derive(PartialEq)]

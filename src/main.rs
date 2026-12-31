@@ -33,7 +33,15 @@ enum Action {
     /// Open the setup dashboard or resume a configured native gateway in this directory.
     Start,
     /// Update the standalone binary installed by get.sh from GitHub Releases.
-    Update,
+    Update {
+        /// Report whether a newer stable version is available without installing it.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Save a passphrase-encrypted backup of this gateway.
+    Export(native::transfer::Export),
+    /// Restore an encrypted backup into an empty gateway directory.
+    Import(native::transfer::Import),
     /// Status page used by the host while a previously installed radio is missing.
     #[command(hide = true)]
     RadioWait {
@@ -90,7 +98,7 @@ enum PowerState {
 fn main() -> Result<ExitCode> {
     let router = Router::new();
     let action = Cli::parse().command.unwrap_or(Action::Start);
-    if matches!(action, Action::Update) {
+    if matches!(action, Action::Update { .. }) {
         ensure!(
             !container::enabled(),
             "Run matterscout update on the gateway host."
@@ -103,6 +111,7 @@ fn main() -> Result<ExitCode> {
                 | Action::DecodeQr
                 | Action::Start
                 | Action::RadioWait { .. }
+                | Action::Import(_)
         )
     {
         container::check_runtime()?;
@@ -124,7 +133,9 @@ fn main() -> Result<ExitCode> {
     }
     match action {
         Action::Devices(cmd) => cmd.execute(),
-        Action::Update => update_binary(),
+        Action::Update { check } => update_binary(check),
+        Action::Export(args) => args.run(),
+        Action::Import(args) => args.run(),
         Action::Start => {
             // A bare launch never initializes the radio or replaces a lost identity.
             // Re-enter exactly as serve does after switching network namespaces.
@@ -188,11 +199,20 @@ fn main() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn update_binary() -> Result<()> {
-    let home = std::env::var_os("HOME").context("Set HOME to your home directory.")?;
-    let link = std::path::PathBuf::from(home).join(".local/bin/matter-gw");
+fn standalone() -> bool {
+    std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join(".local/bin/matter-gw"))
+        .is_some_and(|link| {
+            link.is_symlink()
+                && link
+                    .canonicalize()
+                    .is_ok_and(|p| std::env::current_exe().is_ok_and(|exe| exe == p))
+        })
+}
+
+fn update_binary(check: bool) -> Result<()> {
     ensure!(
-        link.is_symlink() && link.canonicalize().ok().as_ref() == Some(&std::env::current_exe()?),
+        standalone(),
         "Only the standalone binary installed by get.sh can self-update. For a managed gateway, use matterscout update."
     );
     let status = std::process::Command::new("sh")
@@ -200,12 +220,19 @@ fn update_binary() -> Result<()> {
             "-c",
             include_str!("../get.sh"),
             "get.sh",
-            "--update-from",
+            if check {
+                "--check-from"
+            } else {
+                "--update-from"
+            },
             env!("CARGO_PKG_VERSION"),
         ])
         .status()
         .context("Cannot run the built-in updater")?;
-    ensure!(status.success(), "The standalone binary did not update.");
+    ensure!(
+        status.success(),
+        "Could not complete the standalone update request."
+    );
     Ok(())
 }
 

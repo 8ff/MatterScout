@@ -1,0 +1,37 @@
+.transfer-sheet{max-width:34rem}
+.transfer-sheet .access-title h2{line-height:1.2;padding-block:1rem}
+.transfer-sheet .access-title svg{max-width:35%;flex-shrink:1}
+.backup-form,.backup-fields,.backup-form label{display:grid;gap:.65rem;min-width:0}
+.backup-form{margin-block:.45rem;gap:1rem}
+.backup-form label{font-weight:600}
+.backup-form input:not([type=checkbox]){width:100%;min-width:0;max-width:100%;min-height:2.85rem}
+.backup-form input[type=file]{font-size:.875rem;padding:.3rem;overflow:hidden;text-overflow:clip}
+.backup-form input[type=file]::file-selector-button{
+  border:0;border-radius:.3rem;font:inherit;font-weight:600;padding:.45rem .35rem;
+  color:var(--accent);background:var(--tint);margin-right:.25rem
+}
+.backup-form button,.transfer-sheet .primary{width:fit-content;max-width:100%;white-space:normal}
+.backup-form label.ack{display:flex;align-items:flex-start;gap:.65rem;font-weight:500}
+.backup-form .ack input[type=checkbox]{
+  flex:0 0 1.25rem;width:1.25rem;height:1.25rem;min-height:1.25rem;
+  margin:.14rem 0 0;padding:0;accent-color:var(--accent)
+}
+.backup-form .ack span{min-width:0;flex:1}
+.setup-choice{border:1px solid var(--control);border-radius:.6rem;margin-top:.55rem;min-width:0}
+.setup-choice>summary{font-weight:640;padding:1rem;color:var(--accent);display:flex;align-items:center;justify-content:space-between}
+.setup-choice>summary::after{content:"";width:.6rem;height:.6rem;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:.2rem}
+.setup-choice[open]>summary::after{transform:rotate(225deg)}
+.setup-choice[open]{border-color:var(--accent)}
+.setup-choice form{margin:0 1rem 1rem}
+.setup-choice>summary:hover{background:var(--tint);border-radius:.6rem}
+.setup-choice[open]>summary{margin-bottom:.2rem}
+.transfer-sheet .verified{color:var(--ok);font-weight:650}
+@media(min-width:46rem){.backup-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:26rem){
+  .transfer-sheet{--inset:.875rem}
+  .setup-choice form{margin:0 .8rem .8rem}
+}
+@media(max-width:22rem){
+  .transfer-sheet .setup-choice{margin-inline:calc(-1 * var(--inset));border-inline:0;border-radius:0}
+  .transfer-sheet .setup-choice>summary{padding-inline:.8rem}
+}

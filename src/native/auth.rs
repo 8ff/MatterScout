@@ -132,6 +132,7 @@ impl Default for Data {
 pub(super) struct View {
     pub revision: u64,
     pub agents: Vec<AgentView>,
+    pub browsers: usize,
 }
 
 #[derive(Clone)]
@@ -176,6 +177,7 @@ impl Data {
     fn view(&self) -> View {
         View {
             revision: self.revision,
+            browsers: self.sessions.len(),
             agents: self
                 .agents
                 .iter()
@@ -272,7 +274,17 @@ pub(super) struct Store {
     dir: PathBuf,
 }
 
+/// Verify saved access records without creating grants or extending expiry.
+pub(super) fn validate_backup(dir: &Path) -> Result<(usize, usize)> {
+    let data = Store::new(dir).load()?;
+    Ok((data.sessions.len(), data.agents.len()))
+}
+
 impl Store {
+    pub(super) fn root(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn new(dir: impl AsRef<Path>) -> Self {
         Self {
             dir: dir.as_ref().to_owned(),
@@ -280,6 +292,10 @@ impl Store {
     }
 
     pub(super) fn challenge(&self) -> Result<Zeroizing<String>> {
+        self.issue_code(None)
+    }
+
+    pub(super) fn issue_code(&self, owner: Option<&Digest>) -> Result<Zeroizing<String>> {
         let mut code = Zeroizing::new(String::with_capacity(14));
         let mut rng = rand::rng();
         for i in 0..12 {
@@ -289,6 +305,9 @@ impl Store {
             code.push(ALPHABET[rng.random_range(0..32)] as char);
         }
         self.edit(|data, now| {
+            if let Some(owner) = owner {
+                ensure!(data.browser(owner), "Please sign in again.");
+            }
             data.code = Some(Challenge {
                 hash: code_hash(&code),
                 issued: now,
@@ -342,6 +361,28 @@ impl Store {
         self.edit(|data, _| {
             data.sessions.retain(|s| !bool::from(s.hash.ct_eq(hash)));
             Ok(())
+        })
+    }
+
+    pub(super) fn logout_all(&self, session: &Digest) -> Result<()> {
+        self.edit(|data, _| {
+            ensure!(data.browser(session), "Please sign in again.");
+            data.sessions.clear();
+            data.code = None;
+            Ok(())
+        })
+    }
+
+    pub(super) fn add_key(
+        &self,
+        session: &Digest,
+        revision: u64,
+        name: &str,
+        key: &str,
+    ) -> Result<()> {
+        self.edit(|data, _| {
+            data.check_creation(session, revision)?;
+            data.add(name, key).map(drop)
         })
     }
 

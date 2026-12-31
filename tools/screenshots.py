@@ -14,7 +14,7 @@ IMAGES = ROOT / "docs/images"
 VIEWS = (
     ("dashboard", "home", 1280, ".inventory"),
     ("mesh", "mesh-moved", 1184, ".radio"),
-    ("rules", "valid", 1024, "article.rule"),
+    ("rules", "choose-action", 768, "article.rule"),
     ("support", "support-report", 1024, ".report-page article"),
 )
 

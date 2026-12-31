@@ -204,29 +204,42 @@ async fn listen(
 }
 
 pub fn scan() -> Result<()> {
-    let mut devices = HashMap::new();
-    block_on(async {
-        let bus = open_bluez().await?;
-        eprintln!("Listening for Matter Bluetooth advertisements for 10 seconds…");
-        let result = scan_window(&bus, Duration::from_secs(10), |address, data| {
-            devices.insert(address.0, (data.vid(), data.pid()));
-            Ok(())
-        })
-        .await;
-        let _ = bus.close().await;
-        result
-    })?;
+    eprintln!("Listening for Matter Bluetooth advertisements for 10 seconds…");
+    let devices = nearby()?;
     if devices.is_empty() {
         println!(
             "No Matter devices found over Bluetooth. Put your Matter over Thread device in pairing mode near the gateway and scan again.\n\
              For example, press ON/OFF once on an unpaired IKEA GRILLPLATS. On an unpaired IKEA BILRESA, MYGGBETT, MYGGSPRAY or TIMMERFLOTTE, press the system button once."
         );
     }
-    for (vid, pid) in devices.values() {
-        let product = product_label(*vid, *pid);
-        println!("{product}  VID 0x{vid:04X}  PID 0x{pid:04X}");
+    for device in devices {
+        println!("{device}");
     }
     Ok(())
+}
+
+/// Advertiser addresses are only used for deduplication within this scan.
+pub(crate) fn nearby() -> Result<Vec<String>> {
+    let mut devices = HashMap::new();
+    block_on(async {
+        let bus = open_bluez().await?;
+        let result = scan_window(&bus, Duration::from_secs(10), |address, data| {
+            if devices.len() < 128 {
+                devices.insert(address.0, (data.vid(), data.pid()));
+            }
+            Ok(())
+        })
+        .await;
+        let _ = bus.close().await;
+        result
+    })?;
+    let mut found = Vec::with_capacity(devices.len());
+    for (vid, pid) in devices.values() {
+        let product = product_label(*vid, *pid);
+        found.push(format!("{product}  VID 0x{vid:04X}  PID 0x{pid:04X}"));
+    }
+    found.sort();
+    Ok(found)
 }
 
 // A display hint shared with the dashboard. Regional GRILLPLATS models

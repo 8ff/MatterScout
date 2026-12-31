@@ -1,58 +1,88 @@
 # Inside MatterScout
 
-[MatterScout](../README.md) runs one Rust controller for a Matter fabric, a
-group of devices with a common root of trust. The controller listens for
-reports, applies rules and checks the results. The browser and AI agents
-can disconnect without interrupting that work.
+[MatterScout](../README.md) runs one Rust controller for a Matter fabric,
+a group of devices with a common root of trust. The controller receives
+reports, applies rules and verifies device state. That work continues when
+browsers and agents disconnect.
 
 ![Packaged MatterScout. The dashboard, MCP and CLI reach one Rust controller that shares a rootless Podman container with the OpenThread Border Router. The host provides storage, a USB Thread radio and Bluetooth LE for pairing.](images/architecture.svg)
 
 ## Where the processes run
 
 Both [installation modes](installation.md) use the same controller and
-OpenThread Border Router (OTBR). The base SLZB-07 USB radio belongs to OTBR.
-The host's Bluetooth adapter handles setup.
+OpenThread Border Router (OTBR). OTBR owns the base SMLIGHT SLZB-07 USB
+radio. The controller uses the host’s Bluetooth LE adapter for pairing.
 
-| Component | Packaged (`.run` or `./install.sh`) | Native (`cargo build`) |
+| Component | Managed (`.run` or `./install.sh`) | Native (standalone binary or source build) |
 | --- | --- | --- |
-| systemd user service | [`matterscout.service`](../deploy/matterscout.service) | [`matter-gw.service`](../deploy/matter-gw.service) |
-| Controller | Inside the rootless `matterscout` container with OTBR | Host process that [joins the router's network namespace](../src/stack.rs) |
+| systemd user service | [`matterscout.service`](../deploy/matterscout.service) | [`matter-gw.service`](../deploy/matter-gw.service) for a source build |
+| Controller | Inside the rootless `matterscout` container with OTBR | Host process that [joins the router’s network namespace](../src/stack.rs) |
 | Ports forwarded to host loopback | `5580` for the dashboard and HTTP MCP | `5580` plus `8081` for OTBR |
-| Persistent state on the host | `~/.local/share/matterscout/state/` | `state/` under the checkout |
+| Persistent state on the host | `~/.local/share/matterscout/state/` | `state/` in the gateway’s working directory |
 
-In the packaged installation, systemd starts the [host launcher](../deploy/matterscout)
-at `~/.local/bin/matterscout`. The launcher starts the pinned [image](../Containerfile)
-and a filtered D-Bus proxy. The controller can reach the host's BlueZ service
-through `/host/bluez`. The container has no Podman socket.
+For a managed gateway, systemd runs the [host launcher](../deploy/matterscout)
+at `~/.local/bin/matterscout`. The launcher starts the pinned
+[image](../Containerfile) with a filtered D-Bus proxy to BlueZ at
+`/host/bluez`. The container has no Podman socket or direct access to
+the host’s system or user bus.
 
 Inside the container, [`/usr/local/bin/matterscout`](../deploy/image-cli)
 drops Linux capabilities before running the Rust binary. Its container UID 0
-maps to the installing user's unprivileged host UID. OTBR retains the network
+maps to the installing user’s unprivileged host UID. OTBR retains the network
 capabilities it needs inside the container.
 
-The [entrypoint](../deploy/image-entrypoint) runs [startup checks](../src/container.rs)
-before OTBR starts. A fresh installation creates the controller identity
-before forming the Thread network. A temporary `.starting` directory marks
-that first start so it can resume after an interruption. A normal restart
-requires the saved controller identity and Thread network. Follow the
-[recovery guide](operations.md#move-to-another-linux-host) to preserve pairings.
-
-The packaged [OTBR REST API](../src/router.rs) listens on `127.0.0.1:8081`
-inside the container only. **In native mode, the same port is also available
-on host loopback.** The router API has no dashboard login and can return the
-Thread network key. Keep this port private.
+The managed [OTBR REST API](../src/router.rs) listens on `127.0.0.1:8081`
+inside the container. **Native mode also exposes this port on host
+loopback.** Keep it private. The API can return the Thread network key
+without a dashboard login.
 
 ## Setup and sample devices
 
-With no gateway mounts, the [image](../Containerfile) starts the setup dashboard. The [sample server](../src/native/web/demo.rs) uses the same page renderers and a separate, in-memory inventory. Its routes cannot invoke the live controller, sign in a browser or connect an agent. The managed launcher explicitly requests `container-start` after preparing devices and state. When a configured gateway starts without its radio, the launcher serves a waiting page without mounting the private state, devices or proxy. It releases the port before resuming the gateway.
+Running the image without gateway mounts opens a hardware-free dashboard.
+A fresh installer run without a radio also offers this preview and leaves
+the gateway uninstalled. The [sample server](../src/native/web/demo.rs)
+uses the real page renderers with a separate in-memory inventory. Its
+routes cannot sign in a browser, connect an agent or call a live controller.
 
-If the account cannot use `/dev/net/tun`, the normal network forwarder cannot start. In that case only the status page uses host networking. It runs as an unprivileged user with all capabilities dropped, a read-only filesystem, no gateway mounts and a listener bound to `127.0.0.1`. The router and controller still require their private network.
+The [managed installer](../install.sh) stages a new gateway with an empty
+`state/.awaiting-setup/` directory. The service cannot start until the
+owner chooses a new network or a restore. The [setup server](../src/native/web/migration.rs)
+uses a one-time setup code from the installer terminal and runs without
+the controller or radio.
+
+- Choosing a new network renames the marker to `state/.starting/`.
+  The launcher requests `container-start`. The [entrypoint](../deploy/image-entrypoint)
+  runs [startup checks](../src/container.rs) and creates the controller
+  identity before OTBR forms the Thread network. The marker lets an
+  interrupted start resume. Once both are saved, MatterScout removes it.
+- Restoring a [backup](operations.md#move-to-another-linux-host) installs
+  the existing identity and network together. Every subsequent start
+  requires both. Missing state stops startup.
+
+If the launcher finds no radio, multiple radios or a radio it cannot
+access, it serves a waiting page. It passes only a status code,
+without mounting private state, devices or proxies. The page releases
+port `5580` when the hardware is ready.
+
+If `/dev/net/tun` is inaccessible, the normal network forwarder cannot
+start. Only the waiting page uses host networking in that case. It runs
+as an unprivileged user with a read-only filesystem, no capabilities and
+a listener bound to `127.0.0.1`. OTBR and the controller still require
+their private network.
 
 ## Where requests enter
 
-- The [web server](../src/native/web.rs) delivers the [dashboard](dashboard.md)
-  as HTML and CSS through `http://127.0.0.1:5580/`. A browser session
-  authorizes pairing, settings and device controls.
+- The [web server](../src/native/web.rs) serves the [dashboard](dashboard.md)
+  as HTML and CSS at `http://127.0.0.1:5580/`. A browser session authorizes
+  pairing, settings, device controls, backups and gateway maintenance.
+- Under systemd, the managed [host helper](../deploy/update.py) can expose
+  an owner-only Unix socket at `/host/control`. The [dashboard](../src/native/web/gateway.rs)
+  uses it for three explicit requests. It can check GitHub for a stable
+  release, install the reviewed release, or stop and disable the service
+  for a move. The helper checks the caller’s UID and accepts an install
+  only for the version and digest offered in the last ten minutes. For a
+  move, the dashboard verifies a matching export from the same session
+  within the last 15 minutes. The socket accepts no shell commands.
 - [MCP agents](agents.md) need a separate bearer token for HTTP requests to
   `/mcp`. Local agents can use `~/.local/bin/matterscout mcp` over standard
   input and output. Both transports expose the [same tools](../src/native/mcp.rs) for
@@ -60,7 +90,7 @@ If the account cannot use `/dev/net/tun`, the normal network forwarder cannot st
   future event. The tools cannot directly operate a plug or configure a
   notification destination. Independent shell access carries the permissions
   of the agent's OS account.
-- For [terminal commands](operations.md#daily-checks), the packaged launcher
+- For live [terminal commands](operations.md#daily-checks), the managed launcher
   verifies the running container before using `podman exec`. Commands such as
   `read` and `power` reach the controller through a [private Unix socket](../src/native/ipc.rs).
   In a native build with OTBR running and the controller stopped, a
@@ -94,17 +124,17 @@ MatterScout can pair Matter-over-Thread devices from multiple vendors.
    using each endpoint's device types. Pairing alone does not guarantee a
    [supported control or reading](dashboard.md#supported-devices).
 
-Live subscriptions determine online status. MatterScout subscribes to up to
-three paths independently. Larger devices use [groups](../src/native/watch.rs)
-of up to three paths per subscription, so four to nine paths fit into three
-subscriptions. A lost subscription affects its group. Devices with more paths
-may need additional subscription capacity.
+Live subscriptions determine online status. For up to three report paths,
+MatterScout opens one subscription per path. It [groups](../src/native/watch.rs)
+four to nine paths into three subscriptions. Larger sets need more
+subscriptions, with at most three paths per group. A lost subscription
+affects only its group. If a device rejects a group, MatterScout retries
+those paths individually.
 
-A paired device with no
-supported subscriptions can still offer manual readings. The
-[mesh view](../src/native/mesh.rs) combines OTBR topology with device
-diagnostics on demand. A responding device can have an unknown parent
-when those diagnostics are incomplete.
+Devices without supported subscriptions can still offer manual readings.
+The [mesh view](../src/native/mesh.rs) combines OTBR topology with device
+diagnostics on demand. Incomplete diagnostics can leave a responding
+device’s parent unknown.
 
 ## How opening a door turns on a light
 
@@ -123,7 +153,7 @@ when those diagnostics are incomplete.
    while other outlets can make progress. The [policy](../src/native/policy.rs)
    checks for stale or superseded requests.
 4. The [controller](../src/native/controller.rs)
-   reads the plug's state after the command. If the reply is lost, it can
+   reads the plug’s state after the command. If the reply is lost, it can
    establish a fresh session and read again without repeating the command.
    [Notifications](notifications.md) use [separate queues](../src/native/settings/delivery.rs)
    so a slow Slack request cannot hold up the plug.
@@ -154,15 +184,39 @@ does not submit it automatically.
 
 ## Private state
 
-The packaged container mounts the host state directory at `/work/state` and
-the same `otbr/` subdirectory at `/data`. Keep the entire directory and
-its [backups](operations.md#back-up-the-gateway) out of Git.
+The managed container mounts the host state directory at `/work/state`
+and its `otbr/` subdirectory at `/data`. Keep the whole directory and all
+backups out of Git, logs and support requests.
 
 | Path inside `state/` | Contents |
 | --- | --- |
 | `otbr/` | Thread network settings and credentials |
-| `native/identity.bin`, `native/node-*.json` | Controller credentials, pairings and endpoint inventory |
-| `native/labels.json`, `rules.json` | Display names and versioned rules |
-| `native/countdowns.json` | Motion timer recovery hints. A restart requires fresh readings before starting a full new delay. |
-| `access.json` | Browser and agent access records, including credential digests |
-| `settings.json`, `scripts/` | Notification settings, including any Slack webhook, and trusted local handlers |
+| `native/identity.bin`, `native/node-*.json` | Controller credentials, pending and paired devices, endpoint inventory |
+| `native/labels.json`, `rules.json` | Display names and versioned rules, including paused rules |
+| `native/countdowns.json` | Pending motion shutoff timers |
+| `access.json` | Browser sessions and agent grants, including credential digests and expiry data |
+| `settings.json` | Notification credentials, filters, pause settings and the absolute handler path |
+| `scripts/` | Local handlers and any other files stored alongside them |
+
+An [encrypted `.tar.age` backup](operations.md#back-up-the-gateway) carries
+all of this persistent state. The [exporter](../src/native/transfer.rs)
+compares two reads of the saved files and verifies the encrypted archive
+by decrypting it. A live dashboard export also checks the active Thread
+dataset. Command-line export requires the gateway and router to be stopped.
+Runtime locks, sockets, temporary router files and in-memory notification
+queues do not transfer.
+
+[Offline import](operations.md#move-to-another-linux-host) validates the
+[archive](../src/native/transfer/archive.rs) in a private staging directory,
+adjusts the saved handler path for the destination and installs the state
+atomically on a fresh gateway. Import never executes a handler. **Restore
+only trusted backups.** Existing access grants can still work and enabled
+scripts run with gateway permissions. Expired access stays expired.
+
+On restart, the [timer journal](../src/native/countdown.rs) keeps only recent
+shutoffs that still match the rules. The [runner](../src/native/runner.rs)
+starts a full new delay only after fresh reports confirm the outlet is on
+and all relevant motion sensors are clear.
+
+**Keep the old gateway stopped.** Two controllers must never run with the
+same identity.

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Rootless host launcher. The gateway, OTBR and their private bus live in the
-# same container. Only the filtered BlueZ socket crosses the host boundary.
+# same container. The gateway gets filtered BlueZ and, for the managed
+# service only, a narrow owner control socket. Neither host bus is mounted.
 set -euo pipefail
 umask 077
 unset CONTAINER_HOST CONTAINER_CONNECTION GLOBIGNORE
@@ -12,6 +13,9 @@ usage() {
 Usage: matterscout COMMAND [OPTIONS]
 
   start         Run the gateway in the foreground (normally handled by systemd)
+  setup         Choose a new network or import a backup after staging the installer
+  export FILE   Save a complete encrypted backup while the gateway is stopped
+  import [FILE] Restore onto a new gateway, with a browser review if FILE is omitted
   update        Install the latest stable GitHub release, or just check with --check
   --version     Show the installed version, even when the gateway is stopped
   ready         Exit successfully when the dashboard can accept a sign-in
@@ -36,6 +40,20 @@ HELP
 
 case ${1:-help} in
     help|-h|--help) usage; exit 0 ;;
+    export|import)
+        case ${2-} in
+            -h|--help)
+                printf '%s\n' 'Usage: matterscout export FILE [--passphrase-stdin]' \
+                    '       matterscout import [FILE [--passphrase-stdin]]' \
+                    'Stop the service first. Import only a trusted backup into a fresh installation.' \
+                    'Import without FILE opens the browser. A backup includes scripts and credentials.'
+                exit 0 ;;
+        esac
+        [[ $1 == import || $# -ge 2 ]] || fail 'Provide a new backup filename.'
+        [[ ${2-} != --passphrase-stdin ]] || fail 'Specify the backup filename before --passphrase-stdin.'
+        (( $# <= 2 )) || [[ $# == 3 && $3 == --passphrase-stdin ]] || fail 'Check the transfer options.'
+        ;;
+    setup) (( $# == 1 )) || fail 'Run the installer to start setup.' ;;
     update)
         (( $# <= 2 )) || fail 'Usage: matterscout update [--check]'
         case ${2-} in
@@ -64,11 +82,25 @@ runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 [[ -d $base && ! -L $base && -O $base ]] || fail 'Missing or invalid installation directory.'
 # Keep the installation pin stable across inspection and cleanup. Neither an
 # upgrade nor a second launcher may sweep a container that is about to start.
-if [[ $1 == start || $1 == cleanup-stopped ]]; then
+installer_setup=false
+if [[ $1 == export || $1 == import || $1 == setup ]]; then
+    [[ -f $base/install.lock && -O $base/install.lock && ! -L $base/install.lock ]] || fail 'Missing installation lock.'
+    # During a direct install, reuse the parent's locked open file description.
+    if [[ $1 == setup && /proc/self/fd/8 -ef $base/install.lock ]]; then
+        installer_setup=true
+    else
+        exec 8<"$base/install.lock"
+    fi
+    flock -n 8 || fail 'Installation in progress.'
+fi
+if [[ $1 == start || $1 == cleanup-stopped || $1 == export || $1 == import || $1 == setup ]]; then
     exec 9<"$base"
     flock -n 9 || fail 'Another launcher is already running.'
 fi
+# Receipts include file names. Keep the installer's original spelling even
+# when a parent directory is a symlink and mounts need canonical paths.
 pin=$base/image-id
+updater=$base/update.py
 [[ -f $pin && ! -L $pin && -O $pin ]] || fail 'Install the local gateway image first.'
 image=$(<"$pin")
 image=${image#sha256:}
@@ -77,20 +109,25 @@ image=${image#sha256:}
 # Never let an inherited remote connection target a different host.
 local_podman() { timeout -k 2s 12s podman --remote=false "$@"; }
 
+verify_receipt() {
+    local receipt files file
+    receipt=$base/installed.sha256
+    files=("$HOME/.local/bin/matterscout" "$HOME/.config/systemd/user/matterscout.service" "$pin" "$updater")
+    for file in "${files[@]}" "$receipt"; do
+        [[ -f $file && -O $file && ! -L $file ]] || fail 'Incomplete installation. Reinstall from a trusted release.'
+    done
+    sha256sum -- "${files[@]}" | cmp -s - "$receipt" ||
+        fail 'The installed files were edited. Review them before updating.'
+}
+
 # An update belongs to the host, outside the container it may replace.
 if [[ $1 == update || $1 == --version ]]; then
     version=$(local_podman image inspect --format '{{ index .Labels "org.opencontainers.image.version" }}' "$image") ||
         fail 'Cannot inspect the installed image. Reinstall from a trusted release.'
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Unknown image version. Check the installed package.'
     if [[ $1 == --version ]]; then printf 'MatterScout %s\n' "$version"; exit 0; fi
-    receipt=$base/installed.sha256
-    files=("$HOME/.local/bin/matterscout" "$HOME/.config/systemd/user/matterscout.service" "$pin" "$base/update.py")
-    for file in "${files[@]}" "$receipt"; do
-        [[ -f $file && -O $file && ! -L $file ]] || fail 'Incomplete installation. Reinstall from a trusted release.'
-    done
-    sha256sum -- "${files[@]}" | cmp -s - "$receipt" ||
-        fail 'The installed files were edited. Review them before updating.'
-    exec python3 -I "$base/update.py" "$version" "$image" "${@:2}"
+    verify_receipt
+    exec python3 -I "$updater" "$version" "$image" "${@:2}"
 fi
 
 [[ -d $runtime && -O $runtime ]] || fail 'Log in as the gateway user to start a user session.'
@@ -112,6 +149,11 @@ try:
     launch = labels["io.matterscout.instance"]
     binds = {m["Destination"]: (m["Source"], m["RW"])
              for m in info["Mounts"] if m["Type"] == "bind"}
+    expected = {"/work/state": (state, True),
+                "/data": (state + "/otbr", True),
+                "/host/bluez": (os.path.join(runtime, launch, "bluez"), False)}
+    if "/host/control" in binds:
+        expected["/host/control"] = (os.path.join(runtime, launch, "control"), False)
     ok = (info["Name"] == "matterscout"
           and re.fullmatch("[0-9a-f]{64}", cid)
           and info["Image"].removeprefix("sha256:") == image
@@ -124,9 +166,7 @@ try:
           and info["HostConfig"]["PortBindings"] ==
               {"5580/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5580"}]}
           and info["HostConfig"]["NetworkMode"].split(":")[0] == "slirp4netns"
-          and binds == {"/work/state": (state, True),
-                        "/data": (state + "/otbr", True),
-                        "/host/bluez": (os.path.join(runtime, launch, "bluez"), False)})
+          and binds == expected)
 except (ValueError, KeyError, TypeError, AttributeError):
     ok = False
 if not ok:
@@ -134,6 +174,146 @@ if not ok:
 print(cid)
 ' "$state" "$runtime" "$image" "$2" "${3:-}"
 }
+
+# A transfer never uses an attached radio, proxy or running controller.
+# Only an empty working directory is writable in the temporary container.
+if [[ $1 == export || $1 == import || $1 == setup ]]; then
+    [[ $(local_podman info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}') == 'true crun' ]] ||
+        fail 'Use rootless Podman with crun.'
+    rc=0
+    local_podman container exists matterscout || rc=$?
+    if (( rc == 0 )); then
+        container_id matterscout stopped >/dev/null || fail 'Stop the gateway before transferring it.'
+    elif (( rc != 1 )); then
+        fail 'Could not determine whether the gateway is stopped.'
+    fi
+    transfer=$(mktemp -d -- "$base/.matterscout-import.XXXXXXXX")
+    trap 'rm -rf -- "$transfer"' EXIT
+    options=(--rm --interactive --read-only --pull=never --http-proxy=false
+        --cap-drop=all --security-opt=no-new-privileges --log-driver=none)
+    pass=()
+    if (( $# == 3 )); then
+        [[ ! -t 0 ]] || fail 'Use the hidden prompt in a terminal. --passphrase-stdin needs a private pipe.'
+        pass=(--passphrase-stdin)
+    elif (( $# > 1 )); then
+        [[ -t 0 ]] || fail 'Use a terminal or --passphrase-stdin with a private pipe.'
+        options+=(--tty)
+    fi
+    if [[ $1 == export ]]; then
+        [[ ! -e $2 && ! -L $2 ]] || fail 'The backup path already exists. Choose a new file.'
+        [[ -d $state && ! -L $state && -O $state && -d $state/otbr && ! -L $state/otbr && -O $state/otbr ]] ||
+            fail 'Missing private state or Thread directory.'
+        destination=$(realpath -m -- "$2")
+        [[ $destination != "$base"/* ]] || fail 'Choose a backup path outside the installation directory.'
+        podman --remote=false run "${options[@]}" --network=none \
+            --volume "$state:/work/state:ro" --volume "$state/otbr:/data:ro" --volume "$transfer:/transfer" \
+            "$image" export /transfer/backup.tar.age "${pass[@]}"
+        # The user may save to a different disk. Publish only a complete,
+        # private copy after comparing it on the destination filesystem.
+        pending=$(mktemp -d -- "$(dirname -- "$destination")/.matterscout-export-XXXXXXXX")
+        trap 'rm -rf -- "$transfer" "$pending"' EXIT
+        install -m 600 -- "$transfer/backup.tar.age" "$pending/backup"
+        [[ $(stat -c %a -- "$pending/backup") == 600 ]] ||
+            fail 'Choose a filesystem that supports owner-only files.'
+        cmp -s -- "$transfer/backup.tar.age" "$pending/backup" || fail 'Could not verify the backup copy.'
+        sync -- "$pending/backup"
+        mv -nT -- "$pending/backup" "$destination"
+        [[ ! -e $pending/backup ]] || fail 'The backup destination changed. Choose a new file.'
+        sync -f -- "$destination"
+        printf 'Saved the encrypted backup to %s\n' "$destination"
+        exit 0
+    fi
+
+    # Older --no-start installations used .starting for the empty marker.
+    # Never replace an interrupted first start with even one saved file.
+    pristine() (
+        [[ ! -L $state ]] || exit 1
+        [[ -e $state ]] || exit 0
+        shopt -s dotglob nullglob
+        local dir marker=$state/.awaiting-setup
+        if [[ ! -d $marker ]]; then marker=$state/.starting; fi
+        for dir in "$state" "$marker" "$state/otbr"; do
+            [[ -d $dir && ! -L $dir && -O $dir && $(stat -c %a -- "$dir") == 700 ]] || exit 1
+        done
+        local entries=("$state"/* "$marker"/* "$state/otbr"/*)
+        [[ ${#entries[@]} == 2 ]]
+    )
+    pristine || fail 'This gateway already contains data. Import on a fresh installation.'
+    next_steps() {
+        # A direct installer starts the service and handles login itself.
+        if "$installer_setup"; then return; fi
+        printf '%s\n' 'With the USB radio connected, start the gateway' \
+            '  systemctl --user daemon-reload && systemctl --user enable --now matterscout.service' \
+            'Once ~/.local/bin/matterscout ready succeeds, get a sign-in code' \
+            '  ~/.local/bin/matterscout login' \
+            'Open http://127.0.0.1:5580/ to sign in.'
+    }
+    if (( $# == 1 )); then
+        [[ -t 2 ]] || fail 'Run setup in an interactive terminal to receive a private sign-in code.'
+        selection=()
+        if [[ $1 == setup ]]; then
+            [[ -d $state/.awaiting-setup ]] || fail 'No pending setup. Use the installer to stage a new gateway.'
+            selection=(--first-start)
+        fi
+        podman --remote=false run "${options[@]}" --network=slirp4netns --publish 127.0.0.1:5580:5580 \
+            --volume "$transfer:/work" "$image" import "${selection[@]}"
+        if [[ $1 == setup && -f $transfer/.create-new && ! -e $transfer/state ]]; then
+            pristine || fail 'Destination changed. No new network was requested.'
+            mv -nT -- "$state/.awaiting-setup" "$state/.starting"
+            [[ ! -e $state/.awaiting-setup ]] || fail 'The gateway changed during setup.'
+            sync -f -- "$state"
+            printf 'New network confirmed. It will be created when the gateway starts.\n'
+            next_steps
+            exit 0
+        fi
+    else
+        [[ -f $2 && ! -L $2 && $(stat -c %s -- "$2") -le 12582912 ]] || fail 'Expected a regular MatterScout backup up to 12 MiB.'
+        cp -- "$2" "$transfer/backup.tar.age"
+        podman --remote=false run "${options[@]}" --network=none --volume "$transfer:/work" \
+            "$image" import /work/backup.tar.age "${pass[@]}"
+    fi
+    saved=$transfer/state
+    [[ -d $saved/otbr/thread && -s $saved/native/identity.bin && ! -e $saved/.starting ]] ||
+        fail 'Missing restored controller or Thread settings.'
+    pristine || fail 'Destination changed. No saved state was replaced.'
+    # Swap the entire unanswered setup directory in one Linux transaction.
+    # Disable recursive cleanup before the swap. A racing writer's files
+    # must survive even if it ignored both installation locks.
+    trap - EXIT
+    python3 -I - "$saved" "$state" <<'PY'
+import ctypes, os, pathlib, stat, sys
+source, target = map(pathlib.Path, sys.argv[1:])
+def check_empty():
+    names = {p.name for p in target.iterdir()}
+    if names not in ({"otbr", ".starting"}, {"otbr", ".awaiting-setup"}):
+        raise SystemExit("Setup changed. No gateway data was overwritten.")
+    for path in [target, *(target / name for name in names)]:
+        m = path.lstat()
+        if (not stat.S_ISDIR(m.st_mode) or m.st_uid != os.geteuid()
+                or stat.S_IMODE(m.st_mode) != 0o700 or (path != target and any(path.iterdir()))):
+            raise SystemExit("Check the empty setup directories and their permissions.")
+    return names
+names = check_empty() if os.path.lexists(target) else set()
+lib = ctypes.CDLL(None, use_errno=True)
+at_fdcwd = -100
+flags = 2 if names else 1  # RENAME_EXCHANGE or RENAME_NOREPLACE
+if lib.renameat2(at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(target), flags):
+    raise SystemExit("Cannot install the backup atomically. Keep the old gateway stopped and check storage.")
+for path in (target.parent, source.parent):
+    fd = os.open(path, os.O_DIRECTORY | os.O_RDONLY)
+    os.fsync(fd)
+    os.close(fd)
+if names:
+    for name in names:
+        (source / name).rmdir()
+    source.rmdir()
+PY
+    if [[ -f $transfer/backup.tar.age ]]; then unlink "$transfer/backup.tar.age"; fi
+    rmdir -- "$transfer"
+    printf 'Import complete. Keep the original gateway stopped and use its USB radio.\n'
+    next_steps
+    exit 0
+fi
 
 if [[ $1 != start && $1 != cleanup-stopped ]]; then
     cid=$(container_id matterscout running) || fail 'No matching gateway is running. Check systemctl --user status matterscout.service.'
@@ -155,6 +335,9 @@ except (OSError, http.client.HTTPException):
         fail 'First start is still in progress. Wait for the gateway to finish before running commands.'
     fi
     args=(-i)
+    if [[ $1 == auth && ${2:-} == set-key && -t 0 && ! -t 1 ]]; then
+        fail 'Keep output on the terminal for the hidden API key prompt, or supply the key through a private pipe.'
+    fi
     if [[ -t 0 && -t 1 && ( $1 == pair || $1 == watch || ( $1 == auth && ${2:-} == set-key ) ) ]]; then
         args+=(-t)
     fi
@@ -165,6 +348,10 @@ fi
 # Only the installer can authorize a first start. Never recreate missing
 # directories after a failed mount, partial restore or deleted installation.
 if [[ $1 == start ]]; then
+    if [[ -e $state/.awaiting-setup || -L $state/.awaiting-setup ]]; then
+        printf '%s\n' 'MatterScout: Finish setup first with ~/.local/bin/matterscout setup.' >&2
+        exit 78
+    fi
     for dir in "$state" "$state/otbr"; do
         if [[ ! -d $dir || -L $dir || ! -O $dir || $(stat -c %a -- "$dir") != 700 ]]; then
             printf '%s\n' 'MatterScout: Missing or invalid state. Restore the matching state and otbr directories with owner-only access (0700).' >&2
@@ -262,6 +449,9 @@ fi
 
 run_dir=$(mktemp -d "$runtime/matterscout.XXXXXXXX")
 socket=$run_dir/bluez
+control=$run_dir/control
+helper=
+controls=()
 created=
 owned=
 proxy=
@@ -286,6 +476,8 @@ cleanup() {
     fi
     if [[ -n $attached ]]; then kill "$attached" 2>/dev/null; wait "$attached" 2>/dev/null; fi
     if [[ -n $proxy ]]; then kill "$proxy" 2>/dev/null; wait "$proxy" 2>/dev/null; fi
+    if [[ -n $helper ]]; then kill "$helper" 2>/dev/null; wait "$helper" 2>/dev/null; fi
+    if [[ -S $control ]]; then unlink "$control"; fi
     if [[ -S $socket ]]; then unlink "$socket"; fi
     rmdir -- "$run_dir"
     exit "$rc"
@@ -300,6 +492,27 @@ if [[ ! -v BLUEZ[0] ]] || ! IFS= read -r -n1 -d '' -t 6 -u "${BLUEZ[0]}" _ || [[
     fail 'Could not start the private BlueZ proxy.'
 fi
 
+# Never expose a general host command runner, Podman or the user bus.
+# A foreground invocation cannot replace itself as a user service.
+if [[ ${INVOCATION_ID:-} =~ ^[0-9a-f]{32}$ ]] && command -v systemd-run >/dev/null &&
+    [[ $(timeout 5s systemctl --user show --property=MainPID --value matterscout.service) == "$$" ]]; then
+    verify_receipt
+    version=$(local_podman image inspect --format '{{ index .Labels "org.opencontainers.image.version" }}' "$image")
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Cannot identify the installed release.'
+    python3 -I "$updater" --control "$version" "$image" "$control" 9<&- </dev/null &
+    helper=$!
+    for (( i=0; i<100; i++ )); do
+        if [[ -S $control ]]; then break; fi
+        kill -0 "$helper" 2>/dev/null || break
+        sleep .05
+    done
+    if [[ -S $control ]]; then
+        controls=(--volume "$control:/host/control:ro")
+    else
+        printf 'MatterScout: Dashboard updates unavailable. Use the host launcher.\n' >&2
+    fi
+fi
+
 created=$(local_podman create --name matterscout --pull=never --http-proxy=false \
     --label io.matterscout.managed=1 --label "io.matterscout.instance=${run_dir##*/}" \
     --network=slirp4netns:cidr=10.0.2.0/24,enable_ipv6=true,port_handler=slirp4netns \
@@ -307,7 +520,7 @@ created=$(local_podman create --name matterscout --pull=never --http-proxy=false
     --cap-add NET_ADMIN,NET_RAW --sysctl net.ipv6.conf.all.forwarding=1 \
     --group-add keep-groups --device "$radio:/dev/slzb07" --device /dev/net/tun \
     --volume "$state:/work/state" --volume "$state/otbr:/data" --volume "$socket:/host/bluez:ro" \
-    "$image" container-start)
+    "${controls[@]}" "$image" container-start)
 [[ $created =~ ^[0-9a-f]{64}$ ]] || fail 'Podman did not return a full container ID.'
 checked=$(container_id "$created" stopped "${run_dir##*/}") || fail 'Could not verify the created container.'
 [[ $checked == "$created" ]] || fail 'Unexpected container ID.'

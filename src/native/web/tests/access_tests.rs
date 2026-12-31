@@ -90,6 +90,8 @@ fn signed_out_pages_and_actions_never_disclose_the_household_or_dispatch_work() 
             "/refresh",
             "/pair",
             "/pair/photo",
+            "/rules/compose",
+            "/rules/draft",
             "/rules/json",
             "/rules/enable",
             "/rules/remove",
@@ -100,6 +102,15 @@ fn signed_out_pages_and_actions_never_disclose_the_household_or_dispatch_work() 
             "/auth/create",
             "/auth/revoke",
             "/auth/logout",
+            "/auth/logout-all",
+            "/auth/browser",
+            "/auth/add-key",
+            "/pair/scan",
+            "/backup/export",
+            "/gateway/status",
+            "/gateway/check",
+            "/gateway/install",
+            "/gateway/stop",
         ] {
             let reply = server
                 .handle(&mut Cursor::new(post(FORM).replace("/power", path)))
@@ -557,5 +568,22 @@ fn owner_to_invite_to_temporary_mcp_and_back_to_revoked() {
                 .starts_with("HTTP/1.1 401 ")
         );
         assert!(!http.handle(&mut settings()).await.contains("Reader"));
+    });
+}
+
+#[test]
+fn a_pending_move_stops_new_commands_until_service_shutdown() {
+    let dir = private();
+    let server = server(dir.path());
+    server.gate.moving.set(Some(Instant::now()));
+    block_on(async {
+        let reply = server.handle(&mut Cursor::new(post(FORM))).await;
+        assert!(reply.starts_with("HTTP/1.1 503 ") && !reply.contains(TOKEN));
+        server
+            .gate
+            .moving
+            .set(Some(Instant::now() - Duration::from_secs(121)));
+        let reply = server.handle(&mut Cursor::new(post(FORM))).await;
+        assert!(reply.starts_with("HTTP/1.1 401 "));
     });
 }

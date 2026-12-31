@@ -11,7 +11,7 @@ usage() {
     cat <<'USAGE'
 Install MatterScout as your regular Linux user (x86-64 or ARM64).
 
-  No options   Set up a new gateway or start an installed gateway
+  No options   Choose a new network or import in the browser, or resume a saved gateway
   --no-start   Install the image, launcher and unit without enabling or starting
   --help       Show this help
 
@@ -289,8 +289,8 @@ fi
 exec 8<>"$lock"
 flock -n 8 || fail 'Another installation is in progress.'
 verify_installation
-# Only the first installation can authorize a new network. A missing volume
-# or lost identity on a previously installed gateway must never do so.
+# Stage an unanswered setup choice. Only the owner can authorize a new
+# network, including when setup was interrupted or started with --no-start.
 state=$base/state
 fresh=false
 if ! exists "$receipt" && ! exists "$state"; then
@@ -310,6 +310,19 @@ elif [[ -f $receipt ]] && user_service is-active --quiet "$service"; then
     [[ $mode == install ]] || fail 'Stop matterscout.service before staging an update with --no-start.'
     resume=true
 fi
+# Before browser setup, --no-start left an empty directory that was
+# indistinguishable from authorization to create a network. Ask again
+# only when there is no identity, router data or other saved file.
+legacy_staging() (
+    shopt -s dotglob nullglob
+    [[ -d $state/.starting && -O $state/.starting && ! -L $state/.starting &&
+        $(stat -c %a -- "$state/.starting") == 700 ]] || exit 1
+    local entries=("$state"/* "$state/.starting"/* "$state/otbr"/*)
+    [[ ${#entries[@]} == 2 ]]
+)
+if "$resume" && legacy_staging; then
+    fail 'This gateway has not been set up. Stop matterscout.service and rerun the installer to choose a backup or a new network.'
+fi
 # A tagged image survives a normal cleanup of dangling builds. Launch by ID.
 local_podman tag "$image" "localhost/matterscout:$image"
 printf '%s\n' "$image" > "$tmp/id"
@@ -327,21 +340,33 @@ if ! "$unchanged"; then
     done
     stage=
     initial_state=
+    preserve_backup() {
+        trap - EXIT
+        fail "Automatic recovery could not finish. Previous installation files are in $backup."
+    }
+    # A stop can take effect even if systemctl reports an error or the SSH
+    # connection drops. Until the replacement lock is held, leave files alone.
+    recover_before_install() {
+        trap - ERR
+        trap '' HUP INT TERM
+        exec 9<&-
+        if "$resume"; then user_service start "$service" || preserve_backup; fi
+        fail "${1:-Installation interrupted before replacing the installed files.}"
+    }
+    set -E
+    trap recover_before_install ERR HUP INT TERM
     if "$resume"; then
         say 'Restarting the existing MatterScout installation with the verified image.'
         user_service stop "$service"
     fi
     # The previous image pin is required to identify stale stopped containers.
     if [[ -f $receipt ]] && ! bash deploy/matterscout cleanup-stopped; then
-        if "$resume"; then user_service start "$service"; fi
-        fail 'Cannot verify the old container. The installed files have not changed.'
+        recover_before_install 'Cannot verify the old container. The installed files have not changed.'
     fi
     # Never change the image pin underneath a manually started launcher.
     exec 9<"$base"
     if ! flock -n 9; then
-        exec 9<&-
-        if "$resume"; then user_service start "$service"; fi
-        fail 'Stop the other MatterScout launcher before upgrading.'
+        recover_before_install 'Stop the other MatterScout launcher before upgrading.'
     fi
     replace_file() {
         local src=$1 target=$2 perms=$3
@@ -350,19 +375,19 @@ if ! "$unchanged"; then
         mv -fT -- "$stage" "$target"
         stage=
     }
-    preserve_backup() {
-        trap - EXIT
-        fail "Automatic recovery could not finish. Previous installation files are in $backup."
-    }
     rollback() {
         local path
-        trap - ERR INT TERM
+        trap - ERR
+        trap '' HUP INT TERM
+        # The parent handles failures from command substitutions once.
+        if (( BASH_SUBSHELL )); then exit 1; fi
         set +e
         if [[ -n $stage ]]; then rm -f -- "$stage"; fi
         if [[ -n $initial_state ]]; then
-            rmdir -- "$initial_state/.starting" "$initial_state/otbr" "$initial_state" 2>/dev/null
+            rmdir -- "$initial_state/.awaiting-setup" "$initial_state/otbr" "$initial_state" 2>/dev/null
         fi
         if "$activating"; then
+            exec 9<&-
             user_service stop "$service" || preserve_backup
             bash deploy/matterscout cleanup-stopped || preserve_backup
             exec 9<"$base"
@@ -383,8 +408,7 @@ if ! "$unchanged"; then
         fi
         fail 'Could not install the launcher and service. Check disk space and permissions.'
     }
-    set -E
-    trap rollback ERR INT TERM
+    trap rollback ERR HUP INT TERM
     replace_file deploy/matterscout "$launcher" 755
     replace_file deploy/matterscout.service "$unit" 644
     replace_file "$tmp/id" "$pin" 600
@@ -393,31 +417,48 @@ if ! "$unchanged"; then
     replace_file "$tmp/receipt" "$receipt" 600
     if "$fresh"; then
         initial_state=$(mktemp -d -- "$base/.new-state.XXXXXXXX")
-        mkdir -m 700 -- "$initial_state/otbr" "$initial_state/.starting"
+        mkdir -m 700 -- "$initial_state/otbr" "$initial_state/.awaiting-setup"
         mv -nT -- "$initial_state" "$state"
         if exists "$initial_state"; then rollback; fi
         initial_state=
+    elif legacy_staging; then
+        mv -nT -- "$state/.starting" "$state/.awaiting-setup"
+        if exists "$state/.starting"; then rollback; fi
+        sync -f -- "$state"
     fi
     if "$update" && ! "$resume"; then user_service daemon-reload; fi
-    trap - ERR INT TERM
-    exec 9<&-
     # Roll back a failed upgrade even when the user stopped the gateway to
     # make a backup. Only restart the old unit if it was previously running.
-    if [[ $mode == install && -f $backup/installed.sha256 ]]; then
+    if [[ $mode == install && -f $backup/installed.sha256 && ! -d $state/.awaiting-setup ]]; then
         activating=true
-        trap rollback ERR INT TERM
+    else
+        trap - ERR HUP INT TERM
     fi
+    exec 9<&-
 fi
 if [[ $mode == --no-start ]]; then
-    if "$update"; then
+    if "$update" && [[ ! -d $state/.awaiting-setup ]]; then
         say 'Gateway remains stopped. To start it, run systemctl --user start matterscout.service'
         exit 0
     fi
-    say 'Installed without starting. When ready, run'
+    if [[ -d $state/.awaiting-setup ]]; then
+        say 'Gateway staged. To import a backup or create a new network in the browser, run'
+        printf '  ~/.local/bin/matterscout setup\n'
+        say 'Only after setup completes, start the service'
+    else
+        say 'Installed without starting. When ready, run'
+    fi
     printf '  systemctl --user daemon-reload && systemctl --user enable --now matterscout.service\n'
     say 'Wait until ~/.local/bin/matterscout ready succeeds, then run'
     printf '  ~/.local/bin/matterscout login\n'
     exit 0
+fi
+
+# New installations must choose between creating and restoring a network
+# before the service can open the radio. Upgrades never enter the wizard.
+if ! "$update" && [[ -d $state/.awaiting-setup ]]; then
+    say 'Open http://127.0.0.1:5580/ to import your backup or choose a new network.'
+    "$launcher" setup
 fi
 
 user_service daemon-reload
@@ -427,7 +468,7 @@ for (( attempt=0; attempt<90; attempt++ )); do
     if "$launcher" ready; then
         # Avoid enabling a failed candidate on a previously disabled account.
         if ! "$update"; then user_service enable "$service"; fi
-        trap - ERR INT TERM
+        trap - ERR HUP INT TERM
         if "$update"; then
             say 'Gateway is ready.'
         elif [[ -t 1 ]]; then

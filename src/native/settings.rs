@@ -13,6 +13,7 @@ use std::{
     time::Instant,
 };
 
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -128,6 +129,48 @@ struct Destination {
 struct Config {
     slack: Option<Destination>,
     script: Option<Destination>,
+}
+
+/// Rebase the single absolute path when a native installation changes
+/// directory or moves into the managed image. Preserve filters, paused flags,
+/// destination revisions and webhook details. Never run a handler here.
+pub(super) fn backup_config(root: &Path, destination: Option<&Path>) -> anyhow::Result<usize> {
+    let original = storage::read(root).map_err(anyhow::Error::msg)?;
+    let count = usize::from(original.slack.is_some()) + usize::from(original.script.is_some());
+    let mut config = original.clone();
+    if let Some(handler) = &mut config.script {
+        let old = Path::new(handler.value.as_str());
+        let name = old
+            .file_name()
+            .context("Missing notification handler name")?;
+        anyhow::ensure!(
+            old.ends_with(Path::new("state/scripts").join(name)),
+            "Check the saved notification handler directory."
+        );
+        if !handler.paused {
+            let base = root.canonicalize()?.join("scripts");
+            let path = base.join(name);
+            script::validate(
+                &base,
+                path.to_str().context("Expected a UTF-8 handler path")?,
+            )
+            .map_err(anyhow::Error::msg)?;
+        }
+        if let Some(target) = destination {
+            let path = target.join("scripts").join(name);
+            handler.value = Zeroizing::new(
+                path.to_str()
+                    .context("Expected a UTF-8 gateway path")?
+                    .to_owned(),
+            );
+        }
+    }
+    if original != config {
+        storage::write(root, &original, config)
+            .1
+            .map_err(anyhow::Error::msg)?;
+    }
+    Ok(count)
 }
 
 impl Config {

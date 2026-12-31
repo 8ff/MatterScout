@@ -24,6 +24,11 @@ backup */
 *.run
 *.bak
 *.backup
+*.[aA][gG][eE]
+.matterscout-setup-*/
+.matterscout-restore-*/
+.matterscout-import-*/
+.matterscout-export-*/
 *.gbl
 *.hex
 *.pcap

@@ -358,7 +358,8 @@ fn dashboard_samples() {
             "onclick=",
             "<iframe",
             "<link rel=\"stylesheet\"",
-            "<select",
+            "onchange=",
+            "oninput=",
         ] {
             assert!(
                 !html.contains(unsafe_markup),
@@ -399,6 +400,68 @@ fn dashboard_samples() {
     ] {
         save(name, render(section, &demo, "demo", None, None));
     }
+    use migration::Step;
+    for (name, step) in [
+        ("install-sign-in", Step::SignIn),
+        ("install-choose", Step::Choose { new: true }),
+        ("install-import", Step::Choose { new: false }),
+        (
+            "install-review",
+            Step::Review {
+                report: "4 paired, 1 pending, 4 labeled. 3 rules (1 paused), 1 timer record, 2 notification channels, 1 browser and 2 agent grants.",
+                revision: "fictional",
+            },
+        ),
+        (
+            "install-finish",
+            Step::Finished {
+                restored: true,
+                managed: true,
+            },
+        ),
+    ] {
+        save(name, migration::render(data.theme, "demo", step, None));
+    }
+    use gateway::ResultPage;
+    for (name, result) in [
+        (
+            "gateway-health",
+            ResultPage::Status {
+                thread: "Thread network · Example home · Leader".into(),
+                bluetooth: false,
+                registrations: Some(vec!["Sample registration".into()]),
+            },
+        ),
+        ("gateway-update", ResultPage::Available("1.2.3".into())),
+        (
+            "gateway-nearby",
+            ResultPage::Nearby(vec!["Sample device".into()]),
+        ),
+        ("gateway-stop", ResultPage::Stopping),
+    ] {
+        save(name, gateway::render(data.theme, "demo", result));
+    }
+    let directory = crate::native::authoring::Directory::new(&data.cards);
+    let motion = data
+        .rules
+        .iter()
+        .find(|r| matches!(r.rule, Rule::Motion { .. }))
+        .unwrap();
+    let form = crate::native::forms::Composer {
+        key: Some(motion.key()),
+        catalog: directory.version().to_owned(),
+        event: directory
+            .event_choices()
+            .position(|e| e.trigger == motion.rule.trigger())
+            .unwrap(),
+        effects: None,
+    };
+    let editor = builder::Editor::new(&data, &directory, &form, "demo").unwrap();
+    save("choose-action", editor.actions(None));
+    save(
+        "review-rule",
+        editor.preview(&directory.pretty(motion), &directory.summary(motion), &[]),
+    );
     save("sign-in", login(data.theme, "demo", "/settings", None));
     save(
         "sign-in-retry",

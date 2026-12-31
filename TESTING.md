@@ -1,25 +1,27 @@
 # Testing MatterScout
 
-**Start without hardware.** On Linux, run these commands from the project root with a current stable Rust toolchain, the [build prerequisites](docs/installation.md#build-and-test) and IPv6 loopback. Use a separate checkout for development if a service runs from your installation directory.
+Run the default tests and Matter simulator in a separate Linux checkout with stable Rust, the [build prerequisites](docs/installation.md#build-and-test) and IPv6 loopback. Both commands work without a radio, Bluetooth, Podman or existing gateway data.
 
 ```bash
 cargo test --locked
 cargo run --locked -- check
 ```
 
-The first command runs the default Rust suite. The second pairs a simulated accessory, restarts the controller, checks button and motion rules and power-cycles the accessory. Look for `Passed  •  temporary controller state removed`. The simulator uses temporary files and local sockets. It needs no USB stick, Bluetooth adapter, Podman or existing gateway state.
+The simulator pairs an accessory, restarts the controller, tests button and motion rules and simulates a power cycle. Look for `Passed  •  temporary controller state removed`.
 
-| Goal | Requirements |
+| Goal | What you need |
 | --- | --- |
-| [Check a release](#release-checks) or [test one feature](#focused-tests) | Linux, Rust and an executable temporary directory |
-| [Inspect dashboard layouts](#browser-checks) | Generated sample pages. Python and Playwright are optional |
-| [Check a backup offline](#check-a-backup-offline) | Trusted private archive and a release binary |
-| [Exercise the dashboard and agents](#running-gateway-checks) | Running test gateway and authorized access |
-| [Test pairing, controls and recovery](#live-acceptance-checks) | Dedicated test network, radio and test devices |
+| [Test a feature](#focused-tests) or [check a release](#release-checks) | Rust and a temporary directory that allows execution |
+| [Check the installer and updater](#package-checks) | Linux, Bash, Python and local test fixtures |
+| [Review files before publishing](#check-the-public-source-tree) | A Git checkout and Python 3.11+ |
+| [Inspect dashboard layouts](#browser-checks) | Generated sample pages and a browser |
+| [Check a backup offline](#check-a-backup-offline) | A trusted encrypted backup, its passphrase and the native binary |
+| [Test the dashboard and agents](#running-gateway-checks) | An isolated gateway with authorized access |
+| [Test pairing, controls and recovery](#live-acceptance-checks) | A dedicated test network, radio and accessories |
 
 ## Package checks
 
-Run the host tests from the project root with Bash, GNU coreutils, diffutils, OpenSSL and Python 3.11+. They use temporary homes, mock services and simulated devices. They never start a gateway in your account. The documentation test checks local links and parses JSON and shell examples without running them.
+Run these tests from a Git checkout as a regular user on x86-64 or ARM64 Linux. They use temporary home directories and mock services. Install Bash, GNU coreutils, diffutils, util-linux, tar, gzip, OpenSSL and Python 3.11+.
 
 ```bash
 python3 -I tests/docs.py
@@ -29,17 +31,35 @@ python3 -I tests/download.py
 python3 -I tests/update.py
 ```
 
-The [binary download test](tests/download.py) supplies local x86-64 and ARM64 release fixtures. Its optional argument exercises the embedded updater after a debug build. The [updater test](tests/update.py) starts a temporary HTTPS server on loopback with a short-lived test certificate. It checks version ordering, a metadata-only check, redirects, unavailable releases, invalid certificates, incomplete downloads and checksum failures. The [installer tests](tests/installer.sh) cover migration from the previous launcher, local edits, a changed image or service, stopped upgrades and recovery after failed restarts.
+- The [documentation test](tests/docs.py) checks local links and parses shell and JSON examples without executing them.
+- The [download test](tests/download.py) exercises the standalone installer with local releases for both architectures. Pass a compiled binary to test its built-in updater.
+- The [installer](tests/installer.sh) and [launcher](tests/launcher.sh) tests cover upgrades, local modifications, missing state, startup failures and recovery.
+- The [updater test](tests/update.py) uses a temporary HTTPS server on loopback to check version selection, redirects, unavailable releases, certificate errors, incomplete downloads and checksum failures.
 
-To test the first browser visit against a locally built image, run `python3 -I tests/webui.py podman IMAGE_ID` or `python3 -I tests/webui.py docker IMAGE_NAME`. The test uses an ephemeral loopback port, exercises sample power and button controls, and checks that Ctrl+C stops the default command.
+Run `python3 tools/production_paa.py` to verify the bundled trust data offline. See the [trust guide](src/native/trust/README.md) for dependencies and the optional upstream comparison.
 
-On x86-64 or ARM64 Linux with rootless Podman, run `./install.sh --check` to build the real container and exercise the accessory simulator. This can take time on a cold cache. For startup and recovery, follow the [virtual Thread radio checks](tests/virtual-radio/README.md). They boot the packaged image twice with simulated radios, check the dashboard and Thread service registration, and ensure that unmarked empty state is rejected. These checks cover different layers. The virtual radios test Thread networking. The accessory simulator tests Matter.
+### Container tests
 
-Use `python3 tools/production_paa.py` to verify the bundled trust data offline. The [trust guide](src/native/trust/README.md) lists dependencies and the optional upstream comparison.
+Use [rootless Podman](docs/installation.md#prepare-the-host) to build the image and run the Matter simulator without installing a service. The first build downloads images and Rust dependencies.
+
+```bash
+./install.sh --check
+```
+
+For the following tests, replace `LOCAL_IMAGE_ID` with the ID of a trusted local MatterScout image.
+
+```bash
+python3 -I tests/webui.py podman LOCAL_IMAGE_ID
+python3 -I tests/migration.py LOCAL_IMAGE_ID
+```
+
+The [dashboard test](tests/webui.py) checks the first visit, sample controls, missing radio and state, and shutdown with Ctrl+C. It uses a temporary loopback port. For Docker, run `python3 -I tests/webui.py docker IMAGE_NAME`. The migration test checks terminal and browser imports with disposable data, including cancellation, incorrect passphrases and refusal to overwrite an existing gateway.
+
+Use the [virtual Thread radio tests](tests/virtual-radio/README.md) to verify that a dashboard backup restores the original Thread network, controller identity and browser access. The test also checks service registration after a restart.
 
 ### Check the public source tree
 
-Run these checks in a Git checkout on x86-64 or ARM64 Linux with Python 3.11 or newer. The first command populates Cargo's cache. The remaining commands run offline.
+Run the checks below from a Git checkout. Only `cargo fetch` needs network access. Run the `--staged` check after staging the files you intend to publish.
 
 ```bash
 cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
@@ -48,48 +68,40 @@ python3 -I tests/public_files.py --staged
 python3 tools/rust_notices.py target/notices/RUST-NOTICES.txt
 ```
 
-The [public file check](tests/public_files.py) first checks the working tree, including new files Git would add. Run it again with `--staged` after staging the intended changes. This checks the Git index even if you have since edited a file locally. Both modes reject symbolic links, ignored files, unexpected paths and recognizable credential formats. They add empty private-file fixtures to a disposable copy and compare the source list with Cargo's package contents outside Git. Use `--git-only` to run the source checks without invoking Cargo.
+The [file check](tests/public_files.py) examines the working tree, including new files Git would add. The `--staged` option checks the Git index instead. Both modes reject symlinks, tracked files covered by ignore rules, unexpected paths and common credential patterns. They test exclusions with empty files in a temporary copy and compare the proposed files with Cargo’s package list. Use `--git-only` to skip the Cargo invocation.
 
-When adding a public file, check [Git exclusions](.gitignore) and the [Cargo include list](Cargo.toml). For a new build input, also update the matching [Podman](.containerignore) and [Docker](.dockerignore) lists. The installer reads the Podman list and accepts literal files or `*.rs` and `*.css` in named directories. The [notice generator](THIRD_PARTY.md#rust-dependencies) verifies Linux crate archives against the lockfile.
+For new files, review [Git exclusions](.gitignore) and [Cargo’s include list](Cargo.toml). Keep the [Podman](.containerignore) and [Docker](.dockerignore) build inputs identical. The installer accepts literal paths, Rust files matched by `*.rs` in listed source directories and `src/native/dashboard/*.css`. The [notice generator](THIRD_PARTY.md#rust-dependencies) verifies Linux crate archives against the lockfile.
 
-**Before pushing**, inspect `git diff --cached`, all commits and tags you intend to share, author and committer metadata, deleted files and images. The check covers one snapshot and a limited set of patterns. It cannot recognize every secret, setup number or household name. Use `git ls-files --cached --ignored --exclude-per-directory=.gitignore` to investigate an exclusion conflict locally. Keep [private data](SECURITY.md) out of issues and build logs.
+**Before committing**, review `git diff --cached`, including deleted files and images. **Before pushing**, check the history, tags, authors and committers you plan to share. The checker covers a single snapshot and cannot detect every secret or household detail. Investigate conflicts locally with `git ls-files --cached --ignored --exclude-per-directory=.gitignore`. Keep [private data](SECURITY.md) out of issues and build logs.
 
 ### Assemble a local release
 
-Run the [public source checks](#check-the-public-source-tree) and [release checks](#release-checks) from a clean commit. Confirm the version in `Cargo.toml`, the image label in `Containerfile` and the [installer examples](docs/installation.md#quick-install) agree. Choose an empty destination.
+Run the [source](#check-the-public-source-tree) and [release](#release-checks) checks from a clean commit. Match the version in `Cargo.toml` to the image label in `Containerfile`. Use an empty output directory.
 
 ```bash
 ./tools/package-linux.sh dist/candidate
-(cd dist/candidate && sha256sum --check SHA256SUMS)
+(cd dist/candidate && sha256sum --check --strict SHA256SUMS)
 python3 -I tests/update.py dist/candidate
 ```
 
-The script uses Python 3.11+ to check the clean Git snapshot before archiving it, builds the Linux application for the host architecture in Podman and tests the native binary, complete image and installer with the simulator. It verifies the Ubuntu package inventory and includes the release commit in the image labels. It publishes nothing. The final command downloads the real installer from a loopback fixture and exercises an upgrade with mock Podman and systemd. Keep the [corresponding sources and notices](THIRD_PARTY.md) available with the binary.
+The [packager](tools/package-linux.sh) checks the Git index, builds for the host architecture with Podman and runs the simulator against the native binary, image and installer. It checks the Ubuntu package inventory and labels the image with the commit. All output stays local. The last command tests an upgrade using the actual installer served over loopback, with mock Podman and systemd.
 
-Before publishing, test installation and backup recovery on a dedicated machine. The simulator cannot verify physical Bluetooth range, USB reconnection, startup before login or compatibility with an untested product.
+Before publishing, test installation and recovery on a dedicated machine. Include the [matching sources and notices](THIRD_PARTY.md) with the binaries.
 
 ### Publish with GitHub Actions
 
-The [Linux release workflow](.github/workflows/release.yml) rehearses packaging on pushes to `main` and under **Actions → Linux release → Run workflow**. The [native builds](.github/workflows/package.yml) run on separate amd64 and arm64 runners. They test the native executable, OCI archive in Docker, Podman installation check and updater. Actions compares the two source archives and assembles a short-lived artifact with the combined checksums. Only pushing a matching stable tag in `8ff/MatterScout` publishes a release.
+A push to `main` or a manual run of **Actions → Linux release** rehearses packaging. The [native builds](.github/workflows/package.yml) test the executable, Podman installer, Docker image and updater on separate amd64 and arm64 runners. The [release workflow](.github/workflows/release.yml) compares the source archives and combines the verified files and checksums into a seven-day artifact.
 
-1. Review the release diff, especially changes to installation, state formats and workflows. Choose a new stable version, update `Cargo.toml`, `Cargo.lock`, the image label, README download links and the installation examples together. Merge to `main` and check both workflows on that commit.
-2. From the tested commit on `main`, push a single tag of the form `vMAJOR.MINOR.PATCH`. For example, the following commands **publish 0.1.1** after all release checks pass.
+1. Review installation, data format and workflow changes. Update the version in `Cargo.toml`, `Cargo.lock`, the image label and any versioned documentation. Merge to `main` and confirm that [CI](.github/workflows/ci.yml) and the release rehearsal pass on the same commit.
+2. **Pushing a matching stable tag publishes a release.** In `8ff/MatterScout`, tag the tested commit as `vMAJOR.MINOR.PATCH` and push that tag alone. The workflow verifies that the commit is on `main`, reruns CI, builds both packages and records build attestations. The publisher uses the built-in GitHub token to create a draft and verify GitHub’s SHA-256 digests before publication.
+3. Check [Releases](https://github.com/8ff/MatterScout/releases) for a source ZIP, `SHA256SUMS` and four files per architecture (installer, native archive, OCI image and crate sources). On an older test installation, run `~/.local/bin/matterscout update --check`, [update](docs/operations.md#update-an-installation) and check again.
+4. [Publish container](.github/workflows/container.yml) verifies the OCI attestations, combines the images into one index and attests the versioned digest. It rechecks the latest release before publishing `ghcr.io/8ff/matterscout:latest`. Verify that the [package](https://github.com/8ff/MatterScout/pkgs/container/matterscout) is public, both tags resolve to the same digest and the [trial](README.md#try-it-without-hardware) works anonymously on each architecture.
 
-   ```bash
-   git tag v0.1.1
-   git push origin refs/tags/v0.1.1
-   ```
-
-3. Watch the tag run. It checks that the commit is on `main`, reruns [CI](.github/workflows/ci.yml), builds and tests the package, and records GitHub build attestations. Only the release publisher can write to the repository. It uploads a draft and checks GitHub's SHA-256 digests before publishing. The workflow uses the built-in GitHub token. No personal token or signing key belongs in the repository.
-4. Check [Releases](https://github.com/8ff/MatterScout/releases) for the source ZIP, `SHA256SUMS` and four files per architecture (installer, native archive, OCI image and crate sources). Test `matterscout update --check` from an older test installation, update and confirm that a second check says it is current.
-5. After publication, [Publish container](.github/workflows/container.yml) verifies the release attestations, combines the two tested OCI archives into a single index, pushes the version tag and attests its digest. It checks the latest release again before publishing `ghcr.io/8ff/matterscout:latest`. Only this job needs permission to write packages. Use **Actions → Publish container → Run workflow** on `main` to retry from the existing stable release if necessary.
-6. Confirm that [the package](https://github.com/8ff/MatterScout/pkgs/container/matterscout) is public, pull it anonymously on both architectures and run the [documented trial](README.md#try-it-without-hardware). Check that both tags resolve to the same index digest.
-
-If upload or digest verification fails, inspect the draft before retrying. Never move a published tag or replace files for an existing version. Restrict who can push release tags and consider enabling [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+If an upload or digest check fails, inspect the draft before retrying. To retry the container publication for the latest stable release, run **Actions → Publish container** on `main`. Never move a published tag or replace its assets. Restrict tag creation and consider [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 
 ## Release checks
 
-Install the `rustfmt` and `clippy` components if missing. The following sequence stops at the first failure. The [Linux CI workflow](.github/workflows/ci.yml) also runs the [browser checks](#browser-checks).
+Install `rustfmt` and `clippy` if needed. This sequence stops on the first failure. [CI](.github/workflows/ci.yml) also runs the [browser checks](#browser-checks) on amd64.
 
 ```bash
 (
@@ -98,23 +110,22 @@ Install the `rustfmt` and `clippy` components if missing. The following sequence
   cargo clippy --locked --all-targets -- -D warnings
   RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --document-private-items
   cargo test --locked
-  cargo test --locked --bin matter-gw native::runner::workflow_tests -- --ignored --test-threads=3 --nocapture
+  cargo test --locked --bin matter-gw native::runner::workflow_tests -- --ignored --test-threads=3
   cargo build --locked --release
+  python3 -I tests/download.py target/release/matter-gw
   ./target/release/matter-gw check
 )
 ```
 
-Open `target/doc/matter_gw/index.html` for the generated Rust documentation. The check includes private modules so contributors can follow the controller internals.
+The three timed tests take about 90 seconds in parallel. They check the full motion delay across a subscription heartbeat and recovery after a power loss, with and without a direct read. The shorter `check` command advances the rule engine’s clock. Keep the filter on `--ignored` to skip [Bluetooth discovery](#bluetooth-discovery).
 
-The extra workflow tests use a **real clock**. Allow about 90 seconds when they run in parallel. They check the full motion delay across a subscription heartbeat and recovery after a simulated power loss, with and without a direct read. The shorter `check` command advances a simulated clock for the delay.
-
-The default suite also skips a [Bluetooth hardware test](#bluetooth-discovery). Keep the workflow filter when passing `--ignored` on a machine without a radio. Once dependencies are cached, add `--offline` alongside `--locked` to avoid fetching crates.
-
-Some tests execute temporary shell scripts. If the system temporary directory has `noexec` set, point `TMPDIR` to a private directory on a filesystem that permits execution. For a memory-constrained build, add `-j 2` alongside `--locked` to limit concurrent compilation.
+- Open `target/doc/matter_gw/index.html` for the generated Rust documentation, including private modules.
+- If temporary scripts fail with permission errors, set `TMPDIR` to a private directory that allows execution.
+- On low-memory machines, add `-j 2` to build and test commands. Use `--offline` once dependencies are cached.
 
 ### Repeat the simulator
 
-For a longer run, use a disposable Linux network namespace with only its loopback interface. This optional check needs unprivileged user namespaces, `unshare`, `ip` from iproute2 and GNU `timeout`. Build the release binary first.
+To run 32 cycles in an isolated network namespace, build the release binary first. This check requires unprivileged user namespaces, `unshare`, `ip` from iproute2 and GNU `timeout`.
 
 ```bash
 unshare -Urn bash -eu -c '
@@ -128,38 +139,37 @@ unshare -Urn bash -eu -c '
 
 ## Focused tests
 
-These checks are part of the default suite. Use them when iterating on a change. Run each filter with `cargo test --locked FILTER`, for example `cargo test --locked authoring`.
+Run one filter at a time, for example `cargo test --locked authoring`.
 
-| Filter | Behavior to check |
+| Filter | Coverage |
 | --- | --- |
-| `authoring` | Dashboard and MCP rule edits through a disposable inventory, Unix socket and authenticated HTTP. A rename preserves the original destination even if another device takes the old name. Stale drafts fail after button labels change. |
-| `documentation_rule_examples` | The README, rules, notifications and agent guides use a fictional inventory. Each published JSON rule must resolve and produce a preview. |
-| `native::labels`, `native::dashboard::links` | Duplicate labels, readable rule summaries, JSON previews, paused rules and outdated forms. |
-| `contact`, `door` | A recognized MYGGBETT can switch an outlet. Unknown Boolean sensors can only send notifications. Initial values, repeated reports, expired commands and reconnects must leave the outlet alone. |
-| `native::runner::workflow_tests` | A simulated outlet responds to button, contact and motion events. A matching door action or a change to the motion delay cancels a pending shutoff. |
-| `auth`, `access_tests` | Login codes, remembered sessions, expiry, invite claims and revocation. Dashboard cookies and agent credentials are separate. |
-| `native::settings`, `settings_tests` | Channel selection, form handling, script permissions, payloads, timeouts and duplicate notifications. Tests use local handlers and need no Slack workspace. |
+| `authoring` | Dashboard and MCP edits over a Unix socket and authenticated HTTP, stable device bindings after renames and stale drafts after button changes |
+| `documentation_rule_examples` | Link from the README to the rules guide and previews of the rules, notifications and agent examples against a fictional inventory |
+| `native::labels`, `native::dashboard::links` | Duplicate labels, rule summaries, JSON previews, paused rules and stale forms |
+| `contact`, `door` | MYGGBETT power actions, notification-only sensors and suppression of initial, duplicate or expired actions |
+| `native::runner::workflow_tests` | Button, contact and motion control of a simulated outlet, including countdown cancellation |
+| `auth`, `access_tests` | Login codes, browser sessions, agent invites, expiry and revocation |
+| `native::settings`, `settings_tests` | Notification channels, forms, script permissions, payloads, timeouts and duplicate delivery using local handlers |
+| `native::transfer` | Restored identities, devices, rules, timers, access and handlers, plus rejection of damaged or incomplete backups and existing destinations |
 
-Run the two binary integration tests individually to check access management and MCP stdio discovery across supported protocol versions. Each uses a temporary working directory.
+The CLI integration tests use temporary directories. Run them separately to check access management and MCP discovery over standard input and output.
 
 ```bash
 cargo test --locked --test auth_cli
 cargo test --locked --test mcp_stdio
 ```
 
-The rest of the suite covers commissioning and interruption recovery, Bluetooth framing, registration and report parsing, the radio map, controller ownership and shutdown.
-
 ## Browser checks
 
-Generate fictional pages without starting a server.
+Generate fictional dashboard pages without starting a server.
 
 ```bash
 MATTER_GW_SAMPLE_PAGES=1 cargo test --locked dashboard_samples
 ```
 
-Open `target/dashboard-samples/home.html` directly in a browser. Inspect `rules.html`, `mesh.html` and `settings.html` the same way. Other samples include pairing progress, expired forms, long names, duplicate names, a large inventory, sign-in retries and example agent access. The pages use dummy tokens. Navigation and form submissions require the [running dashboard](#running-gateway-checks).
+Open `target/dashboard-samples/home.html`, `rules.html`, `mesh.html` or `settings.html` in a browser. Navigation and form submissions require a [running test gateway](#running-gateway-checks).
 
-For repeatable layout checks, install Playwright in a local virtual environment. Setup downloads the Python package and browser. The test serves only fictional local pages with page scripts disabled. It uses Chromium by default.
+For automated checks, install Playwright in a virtual environment and download the Chromium headless shell.
 
 ```bash
 python3 -m venv target/layout-check
@@ -168,9 +178,13 @@ target/layout-check/bin/python -m playwright install --only-shell chromium
 target/layout-check/bin/python tests/dashboard_layout.py
 ```
 
-With an existing Chromium installation, skip the browser download and append `--chromium /path/to/chromium` to the test command. To save phone and desktop previews of the fictional data, append `--widths 390 1440 --screenshots target/screenshots`.
+Look for `0 failed`. With JavaScript disabled, the test checks 20 widths in light and dark system modes. It flags clipping, overlap, broken mesh links, text below 14 pixels and contrast below 7:1 on solid backgrounds. It compares complete and partial support report downloads with their previews and checks for extra network requests.
 
-For optional cross-browser checks, install Playwright's Firefox and WebKit builds. Use the same sample pages for each browser.
+- To use an installed Chromium, skip the browser download and append `--chromium /path/to/chromium` to the test command.
+- To save phone and desktop previews, append `--widths 390 1440 --screenshots target/screenshots`.
+- To regenerate screenshots in `docs/images/`, run `target/layout-check/bin/python tools/screenshots.py` after generating the fictional pages. It also accepts `--chromium`.
+
+For optional Firefox and WebKit checks, reuse the same samples.
 
 ```bash
 target/layout-check/bin/python -m playwright install firefox webkit
@@ -178,74 +192,71 @@ target/layout-check/bin/python tests/dashboard_layout.py --browser firefox
 target/layout-check/bin/python tests/dashboard_layout.py --browser webkit
 ```
 
-The test downloads both complete and partial support reports with the dashboard security policy in place, compares each file with its preview and checks that downloads trigger no further network requests. The default run measures each page at 20 widths with both system appearance preferences. Look for `0 failed`. Checks cover clipped controls, overlapping readings, folded and expanded rule editors, a 14-pixel text minimum at default zoom and a 7:1 contrast target for text on solid surfaces. Mesh samples exercise changing parents, cycles, disconnected routers, missing values and long labels. Each reported link should reach both radio icons, avoid text and match one table row.
-
-To regenerate the documentation screenshots under `docs/images/`, run `target/layout-check/bin/python tools/screenshots.py` after generating the sample pages. It uses the same Playwright installation and accepts the same `--chromium` option.
-
 ## Check a backup offline
 
-For a packaged installation, use the [packaged backup check](docs/operations.md#check-a-packaged-backup-offline). The instructions here use the native binary. Use a trusted archive made with [Back up the gateway](docs/operations.md#back-up-the-gateway). It contains private controller and network credentials. Keep the archive and command output out of public reports.
+Use a trusted, [encrypted MatterScout backup](docs/operations.md#back-up-the-gateway) and the matching native release binary. The backup contains the controller identity, Thread keys, access records, notification settings and any saved handlers. Keep the file and test output private.
 
-Run this block from the project root and enter the full archive path at the prompt. It extracts a temporary, private copy, checks the saved records and removes the copy on exit. It never starts the router.
+If you need a new backup, stop the controller and router first. Choose an unused path outside the installation. Enter a unique passphrase at the hidden prompts and store it separately.
+
+| Installation | Export command |
+| --- | --- |
+| Managed gateway | `~/.local/bin/matterscout export "$HOME/gateway.tar.age"` |
+| Native build, from the gateway’s working directory | `./target/release/matter-gw export "$HOME/gateway.tar.age"` |
+
+Run this Bash block from the development checkout as a regular user. For the standalone download, set `gw="$HOME/.local/bin/matter-gw"` in the block. It imports the age-encrypted file into a private temporary directory, checks the restored state and removes the copy on exit. It never starts the gateway or runs restored handlers.
 
 ```bash
 (
   set -eu
   umask 077
-  read -r -p 'Full backup path? ' archive
-  test -f "$archive"
+  read -r -p 'Absolute path to the encrypted backup? ' archive
+  [[ $archive = /* && -f $archive ]]
   gw="$PWD/target/release/matter-gw"
-  copy=$(mktemp -d)
+  test -x "$gw"
+  copy=$(mktemp -d /tmp/matterscout-check.XXXXXXXX)
   trap 'rm -r -- "$copy"' EXIT
-  mkdir -m 700 "$copy/state"
-  tar -xzf "$archive" --no-same-owner -C "$copy"
-  (
-    cd "$copy"
-    test ! -e state/native/controller.sock
-    test ! -e state/native/countdowns.json
-    test ! -e state/access.json
-    "$gw" check-state
-    "$gw" nodes
-    "$gw" rule list
-  )
+  cd -- "$copy"
+  "$gw" import "$archive"
+  "$gw" check-state
 )
 ```
 
-Compare the saved names, devices and assignments with the inventory at backup time. `check-state` verifies the directory layout, permissions, Thread settings, controller identity and labels. It checks bindings and reports a count for enabled rules. `rule list` also shows paused rules. Expect `nodes` to say the controller is offline.
+Look for **Offline check passed**. Compare the paired, pending and labeled device counts with the export summary. The import summary includes paused rules. `check-state` verifies bindings and counts enabled rules only.
 
-Only a live check with the matching radio can confirm Thread attachment. For a restore, follow [Move to another Linux host](docs/operations.md#move-to-another-linux-host). Keep the original controller and router stopped when starting the restored installation. Never run two copies of the same controller identity. Create fresh browser and agent access on the destination.
+Only a live test with the original radio can verify Thread attachment. Follow [Move to another Linux host](docs/operations.md#move-to-another-linux-host) for a permanent restore. Never run two copies of the same controller identity.
 
 ## Running gateway checks
 
-Use an isolated test deployment for changes to access, settings or devices. The following checks use the real [dashboard](docs/dashboard.md) and [agent interface](docs/agents.md). Keep real credentials, setup codes, invites, device identifiers and private labels out of test logs, screenshots and issues.
+Use an isolated gateway with fictional names and dedicated test credentials. Keep setup codes, invites, identifiers and private labels out of logs, screenshots and issues.
 
 ### Browser and agent sign-in
 
-1. In a separate browser profile, open the dashboard’s `/settings` page. Run `~/.local/bin/matterscout login` on the packaged gateway or `./matter-ai login` for a native build and enter the one-time code. Issuing another code invalidates the previous one. Verify that sign-in returns to Settings and reopening the tab keeps it signed in.
-2. In **Settings → Access**, create a test invite. Fetching the public guide should leave the invite unclaimed. Claim it using the [HTTP flow](docs/agents.md#http-exchange), with the private fragment only in the claim header. Use the temporary token for the subsequent HTTP checks, even if a local stdio connection already exists.
-3. Choose **Refresh** in Access. Confirm the same entry now shows temporary access. A second claim should return HTTP 401. Perform the rule previews below.
-4. Revoke only the test grant. Its next request should return HTTP 401. Sign out from the test browser and check `~/.local/bin/matterscout auth status` or `./matter-ai status` for a native build. The CLI `logout` command signs out every browser.
+1. In a separate browser profile, open `/settings`. Run `~/.local/bin/matterscout login` on the managed gateway or `./matter-ai login` in a source checkout. Only the latest code should work. Verify that sign-in returns to Settings and survives reopening the tab.
+2. In **Settings → Access**, create a test invite. Reading the public guide should leave it unclaimed. Follow the [HTTP exchange](docs/agents.md#http-exchange) with the private fragment only in the claim header. Use the temporary token for the HTTP checks below.
+3. Refresh **Access**. Verify that the entry shows temporary access and a second claim returns HTTP 401. Complete the [rule previews](#rule-previews) before revoking the test grant.
+4. Revoke the grant and confirm that its next request returns HTTP 401. Sign out of the test browser and check `~/.local/bin/matterscout auth status` or `./matter-ai status`. The CLI’s `logout` signs out all browsers.
 
 ### Rule previews
 
-Use a test installation with saved [rules](docs/rules.md). A preview should preserve rule versions, enabled states, countdowns and outlet power. Avoid **Save** during these checks.
+Use [test rules](docs/rules.md). Stop at the preview. Confirm that rule versions, enabled states, countdowns and outlet power stay unchanged.
 
-- **Dashboard.** Confirm that **Rules** opens with summaries visible and JSON folded. Under **Devices and examples**, compare the advertised triggers with the paired devices. Try **Edit JSON → Check syntax** on a saved rule. Check the preview and warnings. Under **New rule**, try a missing quote, an unknown button, a sensor as a power target and a duplicate assignment. Each error should preserve the draft and explain what to correct.
-- **MCP discovery.** Call `list_devices` and `list_rules`, then `get_capabilities`. Expect matching `catalog_version` values and schema version 3. If `reconnect_for_named_rules` is true, reconnect the stdio client before validation. A local Codex user can start a fresh `./matter-ai` session.
-- **MCP validation.** Preview an existing rule with `validate_rule`, passing `catalog_version`, `id` and `version` alongside `rule`. Expect `valid` to be true and `saved` to be false. For a door and an outlet, check that `opened` and `closed` come from the sensor’s `rule_events`, and `turn_on` and `turn_off` come from the outlet’s `rule_actions`. If motion controls the same outlet, check the warnings for an immediate close and independent motion timer.
-- **Unsupported requests.** Ask for a preview of a temperature-triggered power change. The agent should explain that temperature is a reading only and stop without changing files, services or rules. Recheck `list_rules` after all previews. To limit a client to the rule tools, use HTTP without granting it separate terminal or file access.
+1. In **Rules → New rule**, select an event. Use **Choose action** to set up a response, then select **Preview rule**. Open a saved rule under **Edit rule → Edit event or actions** and verify the existing choices.
+2. Check a saved rule under **Edit rule → Edit JSON → Check syntax**. Compare **Devices and examples** with the paired devices. Under **New rule → Write JSON**, try a missing quote, unknown button, invalid power target and duplicate assignment. Each error should preserve the draft and explain the correction.
+3. Call `list_devices` and `list_rules`, then `get_capabilities`. Expect matching `catalog_version` values from the two lists and schema version 3. Reconnect the local stdio client before validation if `reconnect_for_named_rules` is true or the tool schema lacks `catalog_version`.
+4. Preview an edit with `validate_rule`, passing `catalog_version`, `id` and `version` alongside `rule`. Expect `valid: true` and `saved: false`. Check that `opened` and `closed` appear in the contact sensor’s `rule_events` and `turn_on` and `turn_off` in the outlet’s `rule_actions`. Check for warnings when an immediate close action overlaps a motion timer.
+5. Request a preview of a temperature-triggered power change. The agent should explain that temperature is a reading only and leave files, services and rules unchanged. Verify with `list_rules`. To limit the agent to rule tools, grant [HTTP access](docs/agents.md) without separate terminal or filesystem access.
 
 ### Display and notifications
 
-With JavaScript disabled, pause refresh on **Devices** and **Events**. A manual refresh should keep the page paused. Resuming should preserve the selected event filter. Choose a theme in **Settings** and check it across pages, screen widths and system appearance preferences. The default theme in a fresh profile is Amber. Embedded styles and artwork should load without internet access.
+With JavaScript disabled, pause refresh on **Devices** and **Events**. Reload the pages and verify that refresh stays paused. Resume refresh and check that the event filter persists. Switch themes in **Settings** and check several pages and screen widths. A fresh browser profile defaults to Amber. Styles and artwork should load offline.
 
-[Notification tests](docs/notifications.md) have real effects. Use a dedicated destination that can receive test messages. **Send test** posts to Slack and **Run test** executes the saved handler. Inspect the displayed delivery status. Saving the destination, changing a theme or checking a rule should never send a test message.
+**Notification tests have real effects.** Use dedicated [test destinations](docs/notifications.md). **Send test** posts to Slack and **Run test** executes the saved handler. Check the delivery status. Saving settings or previewing a rule should send nothing.
 
 ## Live acceptance checks
 
 ### Bluetooth discovery
 
-With a powered `hci0` adapter, access to the BlueZ system bus and no pairing in progress, run the optional discovery test. It discards advertisements without connecting to an accessory.
+With a powered `hci0` adapter, BlueZ system bus access and no pairing in progress, run the optional discovery test. It discards advertisements without connecting to an accessory.
 
 ```bash
 cargo test --locked bluez_scan_smoke -- --ignored
@@ -253,14 +264,14 @@ cargo test --locked bluez_scan_smoke -- --ignored
 
 ### Devices and recovery
 
-Use a dedicated test network and an observable, noncritical load such as a test lamp. Choose only the checks that match the [available hardware](docs/dashboard.md#supported-devices). Keep any other installation of the same controller stopped throughout.
+Use a dedicated test network and a noncritical load such as a lamp. Select checks for the [available devices](docs/dashboard.md#supported-devices). Keep any other copy of the controller stopped.
 
-1. **First start.** After following the [installation guide](docs/installation.md), run `~/.local/bin/matterscout status` or `./target/release/matter-gw status` for a native build. Confirm Thread registration, gateway health, expected devices and subscriptions. Battery devices may take longer than a plug to report.
-2. **Map.** Open **Thread mesh**. Check that another tab stays responsive during a survey. Compare the diagram and radio table. Each identified device should appear once. Missing measurements should be blank or show a dash. Try a narrow window. Choose **Start live** and allow a minute plus survey time for the timestamp to change. Select **Pause live** and check it stays fixed.
-3. **Pairing.** Add an unpaired Matter-over-Thread device with Bluetooth setup. Confirm the progress page survives navigation. Assign a name and room. Pairing alone should create no rules. Check **Details → Preview support report**. Verify the reported IDs and available functions against the device. Compare the downloaded JSON to the preview locally, without posting it.
-4. **Inputs.** Tap each remote button and verify one event per completed press with the label in **Details → Button names**. Check both contact transitions before assigning power actions. Use **Read now** on a climate sensor to verify temperature and humidity.
-5. **Power.** Test the plug’s dashboard controls, then assigned ON and OFF buttons. Compare the physical lamp with the reported state. With door rules active, stay outside the motion sensor’s view and open then close the door. Check for corresponding ON and OFF reports in **Events** while motion stays clear.
-6. **Motion.** Start with the sensor clear. Walk across the lens and leave. Verify ON, then time the configured delay **from the clear report**. Allow time for the final sensor read before OFF. Re-enter during the next countdown to verify cancellation. A manual OFF should also cancel the timer.
-7. **Recovery.** Power-cycle the test plug. Confirm it rejoins and responds to a new press without replaying old events. With no pending pairing or countdown, restart the test host. For a configured boot service, check startup before login, USB access and restored devices, labels and rules. Test USB disconnect and reconnect separately during a maintenance window. Make a fresh backup after changing the inventory.
+1. **Startup** — After [installation](docs/installation.md), run `~/.local/bin/matterscout status` or `./target/release/matter-gw status` for a native build. Confirm Thread registration, gateway health and subscriptions. Allow battery devices time to report.
+2. **Map** — Open **Thread mesh**. Check that another tab responds during a survey. Match devices to the radio table, check for duplicates and allow blanks or dashes for missing readings. Try a narrow window. Select **Start live**, allow a minute plus survey time for an update, then **Pause live** and check that the timestamp stays fixed.
+3. **Pairing** — Add an unpaired Matter over Thread accessory using Bluetooth. Leave the page and return to check progress. Assign a name and room. Pairing should create no rules. Compare **Details → Preview support report** with the device capabilities and downloaded JSON. Keep the report local.
+4. **Inputs** — Confirm one event per completed press with the label from **Details → Button names**. Check both contact transitions before assigning power actions. Use **Read now** to check temperature and humidity.
+5. **Power** — Try dashboard controls and assigned buttons. Compare the lamp with the reported state. With door rules active and the motion sensor clear, open and close the door. Verify the corresponding power reports in **Events**.
+6. **Motion** — Trigger motion and leave. Confirm the lamp turns on. Time the delay **from the clear report**, allowing for a final sensor read before shutoff. Repeat to verify that new motion or a manual off command cancels the timer.
+7. **Recovery** — Power-cycle the plug. Verify that it rejoins, responds to a new press and replays no old events. When no pairing or countdown is pending, restart the host. Check startup before login if enabled, USB access, devices, labels and rules. Test USB reconnection separately during a maintenance window.
 
-Record which checks you ran and the device models involved. Loopback tests cannot establish physical radio recovery, battery wake times or boot behavior on another host.
+Record the checks and device models. [Back up the gateway](docs/operations.md#back-up-the-gateway) after inventory changes.

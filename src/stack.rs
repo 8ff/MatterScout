@@ -494,7 +494,7 @@ pub fn validate_service_state() -> Result<()> {
     check_saved_state(&workspace()?)
 }
 
-fn check_saved_state(state: &Path) -> Result<()> {
+pub(crate) fn check_saved_state(state: &Path) -> Result<()> {
     check_thread_files(state, true)?;
     let uid = state.symlink_metadata()?.uid();
     let native = state.join("native");
@@ -607,6 +607,17 @@ pub fn service_down() -> Result<()> {
         router.remove()?;
     }
     fs::remove_file(marker)?;
+    Ok(())
+}
+
+/// Offline exports hold the native controller lock while checking the
+/// independently managed border router. Never stop another process here.
+pub(crate) fn require_offline_router() -> Result<()> {
+    let data = env::current_dir()?.join("state/otbr");
+    ensure!(
+        Container::inspect(&data)?.is_none_or(|router| !router.running),
+        "Stop the border router with matter-gw down before exporting."
+    );
     Ok(())
 }
 

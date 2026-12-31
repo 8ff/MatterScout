@@ -21,6 +21,7 @@ PRIVATE = {
     "state/access.json", "state/native/identity.bin", "state/otbr/thread/dataset",
     "state-old/native/node-1.json", "state copy/private", "backup_old/network",
     "backup.2026/identity", "backups/home.tgz", "latest-event.json", "0_abc.data",
+    "matterscout-backup.tar.age", "move.AgE",
     "src/native/0_abc-tmp.data", "events.jsonl", "exports/renamed-report.JSON",
     "matterscout-device-report (1).json", "docs/images/setup-label.jpg",
     "docs/images/phone.png", "docs/images/code.WEBP", "docs/images/unreviewed.svg",

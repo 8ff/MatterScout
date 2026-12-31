@@ -2,22 +2,23 @@
 
 [MatterScout](../README.md) · [Dashboard](dashboard.md) · [Notifications](notifications.md) · [Agents](agents.md)
 
-A rule connects one device event to a power action, a notification or both. MatterScout runs it locally, even when the browser is closed. The dashboard shows a sentence for every saved rule.
+A rule connects one event to a power action, a notification or both. Rules run locally even when the dashboard is closed.
 
-> Press ON once on Entry switch → Turn on Entry light
-
-Jump to [motion lighting](#motion-lighting), [door and window rules](#door-and-window-rules), [notifications](#add-a-notification) or [terminal commands](#terminal-commands).
+> When the entry door opens, turn on the entry light.
 
 ## Write a rule
 
-[Pair and name](dashboard.md#pair-a-device) your devices. In **Rules → Devices and examples**, check which events and actions each device offers. A reading can appear on the dashboard without being available as a trigger.
+[Pair and name](dashboard.md#pair-a-device) your devices. In **Rules → New rule**, select an event, then **Choose action**. Pick a light or plug to control, a [notification channel](notifications.md#write-a-notification-rule) or both. For motion lighting, set how long the area must stay clear before the light turns off.
 
-This example uses a remote and a plug with fictional names. For a sensor and plug, start with the [motion](#motion-lighting) or [door](#door-and-window-rules) example.
+Only events with a compatible action appear. If the list is empty, pair a supported light or plug, or enable **Rule actions** for a [notification destination](notifications.md#choose-what-to-send).
 
-1. Open **New rule** and paste the example below. You can also start with **Devices and examples → Example rules**.
-2. In **Devices and examples**, expand your remote. Copy its complete button event into `when`. Expand your plug and copy its `turn_on` action into `then`. Keep the exact names from the gateway.
-3. Choose **Check syntax**. Read the preview and any warnings. The gateway checks JSON, names, supported actions and conflicts without saving, operating devices or sending notifications.
-4. Choose **Save** to check again and enable the rule for future events. With the plug off, press the button. Check **Events → All devices** for the press and the plug's power report.
+**Preview rule** checks the devices, actions and conflicts without switching power or sending a notification. **Save rule** enables a new rule for future events. Check [Events](dashboard.md#watch-events) to confirm what triggered it.
+
+### JSON editor
+
+To paste or customize a rule, open **New rule → Write JSON**. Copy the exact names from **Devices and examples**. **Check syntax** previews the result. **Save** checks the rule again before applying it.
+
+This example assigns a remote button to an entry light.
 
 ```json
 {
@@ -26,7 +27,7 @@ This example uses a remote and a plug with fictional names. For a sensor and plu
 }
 ```
 
-If your remote has a second button, you can use it to switch the light off with a separate rule.
+To switch the light off with a second button, save a separate rule.
 
 ```json
 {
@@ -35,26 +36,26 @@ If your remote has a second button, you can use it to switch the light off with 
 }
 ```
 
-The `button` value is the [button label](dashboard.md#name-devices-and-buttons), such as `ON` or `Button 1`. The `event` describes the press. An optional top-level `name` of up to 80 characters gives the rule a title. The dashboard still shows what it does.
+Use the exact [button label](dashboard.md#name-devices-and-buttons) for `button`, such as `ON` or `Button 1`. The `event` specifies a single or double press. An optional top-level `name` of up to 80 characters adds a title above the dashboard summary.
 
 ## Events and actions
 
-Copy the **full name** shown under **Devices and examples**. A device with several controllable outputs can expose names such as `Desk relay · Output 2`. A recognized plug may use `· Outlet 2`. Multiple sensors on one device can have suffixes such as `· Sensor 3` or `· Motion sensor 4`. Each number identifies an endpoint on that device.
+Copy the **full name** from **Devices and examples**. For example, `Desk relay · Output 2` identifies the output on endpoint 2. Devices with several outputs or sensors may also use suffixes such as `· Outlet 2`, `· Sensor 3` or `· Motion sensor 4`.
 
 | Source | `when.event` | Available actions |
 | --- | --- | --- |
-| Button | `single_press`, `double_press` | Use the exact `button` label. Choose `turn_on`, `turn_off` or a notification. |
-| Recognized door or window contact | `opened`, `closed` | Choose `turn_on`, `turn_off` or a notification. |
-| Motion sensor | `motion_detected` | Use `turn_on` with `off_after_clear_seconds`, or send a notification. |
+| Button | `single_press`, `double_press` | `turn_on`, `turn_off` or a notification. |
+| Recognized door or window contact | `opened`, `closed` | `turn_on`, `turn_off` or a notification. |
+| Motion sensor | `motion_detected` | `turn_on` with `off_after_clear_seconds`, or a notification. |
 | Motion sensor | `motion_cleared` | Notifications only. |
 | Power state | `turned_on`, `turned_off` | Notifications only. |
 | Other Boolean sensor | `became_true`, `became_false` | Notifications only. |
 
-Every power action can also send a notification. Temperature, humidity, battery, illuminance and meter readings cannot trigger individual rules. [Notification settings](notifications.md#choose-what-to-send) include gateway-wide event filters for temperature and humidity changes.
+You can add a notification to any power action. Temperature, humidity, battery, illuminance and meter readings cannot trigger individual rules. For temperature and humidity alerts across all devices, use [notification settings](notifications.md#choose-what-to-send).
 
 ## Motion lighting
 
-This rule turns the light on when a sensor detects motion and waits 90 seconds after the sensor reports clear before switching off.
+This rule turns the light on when the sensor detects motion and off after 90 seconds without motion.
 
 ```json
 {
@@ -64,24 +65,22 @@ This rule turns the light on when a sensor detects motion and waits 90 seconds a
 }
 ```
 
-**The clock starts at the clear report.** A sensor may stay occupied for a while after movement stops. Walking past again during that time may produce no new event. To test a second detection, watch for clear in [Events](dashboard.md#watch-events) first.
+**The timer starts when the sensor reports clear.** With a 30-second wait for that report and a 90-second timer, the final check comes two minutes after you leave. To test another detection, wait for the clear report in [Events](dashboard.md#watch-events) before walking past again.
 
-- Set `off_after_clear_seconds` to a whole number from 0 to 86,400. Zero requests shutoff as soon as clear is confirmed.
-- New motion cancels the countdown. The next clear transition starts a full interval. If several sensors control the same light, all must stay clear for the longest configured delay.
-- The gateway reads the linked sensors again before switching off. If it cannot confirm that every sensor is clear, it skips the shutoff.
-- A button action, a door action or a manual gateway power command for that light cancels its pending countdown. A later motion cycle can start a new one.
+- Set `off_after_clear_seconds` to a whole number from 0 to 86,400. Zero requests shutoff as soon as the gateway confirms all sensors are clear.
+- New motion cancels the countdown. The full delay starts again when all linked sensors report clear. If several sensors control the light, the longest delay applies.
+- Before switching off, the gateway reads every linked sensor again. It skips shutoff if any sensor reports motion or fails to respond.
+- A power command for the same light from a button, door sensor or manual control cancels the countdown. A later motion cycle can start a new one.
 
-For example, if the sensor reports clear 30 seconds after you leave, the 90-second countdown reaches its final check two minutes after you left.
-
-![Check syntax previews a 90-second motion timer before saving](images/rules.png)
+![Motion lighting rule with a 90-second delay after the sensor reports clear](images/rules.png)
 
 ## Door and window rules
 
-Look for `opened` and `closed` under **Devices and examples**. MatterScout recognizes each endpoint that reports both the [Matter Contact Sensor device type](https://csa-iot.org/wp-content/uploads/2024/05/matter-1-3-device-library-specification.pdf#page=63) (`0x0015`) and Boolean State. If a device has multiple contacts, choose the event from the specific sensor you want to use.
+In **Devices and examples**, look for `opened` and `closed` on the contact you want to use. MatterScout recognizes each endpoint that reports both the [Matter Contact Sensor device type](https://csa-iot.org/wp-content/uploads/2024/05/matter-1-3-device-library-specification.pdf#page=63) (`0x0015`) and Boolean State.
 
-If a previously paired sensor shows only `became_true` and `became_false`, choose **Details → Retry discovery** to refresh its device type. Older saved IKEA MYGGBETT pairings still work without this step. Generic Boolean events can send notifications only. Renaming the device cannot change its capabilities.
+If a paired sensor shows only `became_true` and `became_false`, choose **Details → Retry discovery** to refresh its device type. Older IKEA MYGGBETT pairings still work without this step. Generic Boolean events can only send notifications, even if you rename the device.
 
-To turn a light on when the door opens and off when it closes, save each of the following objects separately. Check for warnings about existing motion rules.
+To switch a light on when the door opens and off when it closes, save these two rules separately. Check for warnings about existing motion rules.
 
 ```json
 {
@@ -97,11 +96,11 @@ To turn a light on when the door opens and off when it closes, save each of the 
 }
 ```
 
-**Door and motion rules act independently.** Closing the door switches off the light immediately, even during motion. New motion can turn it back on. The motion timer can turn it off while the door stays open. Pause the motion rule if you want only the door and buttons to control the light.
+**Door and motion rules act independently.** With these rules, closing the door switches the light off immediately, even during motion. New motion can turn it back on. The motion timer can also switch it off while the door stays open. Pause the motion rule to leave control to the door and buttons.
 
 ## Add a notification
 
-Enable **Rule actions** for a [notification destination](notifications.md#choose-what-to-send) first. To send a message only when the plug reports that it switched on, use its `turned_on` event.
+Enable **Rule actions** for a [notification destination](notifications.md#choose-what-to-send). This rule sends a Slack message when the plug reports that it switched on.
 
 ```json
 {
@@ -110,23 +109,27 @@ Enable **Rule actions** for a [notification destination](notifications.md#choose
 }
 ```
 
-Choose one destination with `["script"]` or `["slack"]`. Use `["slack", "script"]` for both. Omit `message` for the default description or supply up to 240 plain-text characters. Keep webhooks and executable paths in **Settings**.
+Set `notify` to `["script"]` or `["slack"]` for one destination and `["slack", "script"]` for both. Omit `message` for the default description or supply up to 240 plain-text characters. Keep webhooks and executable paths in **Settings**.
 
-To announce a button press and switch a light with one rule, add `notify` to that button rule's `then` object. The notification describes the press, even if the plug fails to respond.
+To announce a button press and switch a light with one rule, add `notify` to the button rule’s `then` object. This reports the press even if the plug fails to respond.
 
 ## Edit, pause or resolve a conflict
 
-- **Edit JSON** opens the complete saved definition. Keep any fields you want to preserve. Saving an edit preserves the rule's enabled or paused status. A change to a motion sensor, target or delay cancels the previous countdown.
-- **Pause** stops future actions and cancels affected timers. **Resume** waits for a new event. Neither changes the light immediately. To delete a rule, choose **Edit JSON → Remove rule → Confirm removal**.
-- **If an action is already assigned**, edit the existing rule. One event can control multiple outputs through separate rules. Each event and output pair can appear only once. The same limit applies per event and notification channel. Paused rules still reserve those combinations.
-- **If a name is unknown or ambiguous**, copy the exact name from **Devices and examples**, including any room, number or endpoint suffix. A saved rule follows the original device and button through a rename.
-- **If a name or rule changes while the editor is open**, copy your edits, reload **Rules** and review the current names and rule before saving again. This protects against applying an old draft to a different device.
+- **Edit rule → Edit event or actions** reopens the form. Use **Change event** to switch triggers. Review the preview before saving. **Edit JSON** replaces the entire rule, including its name and notifications.
+- **Save** preserves the enabled or paused status. Changing a motion sensor, target or delay cancels the previous countdown.
+- **Pause** stops future actions and cancels affected timers. **Resume** waits for the next matching event. Neither switches power immediately.
+- **Delete a rule** with **Edit rule → Remove rule → Confirm removal**.
+- **Action already assigned.** Edit the existing rule. One event can control several outputs through separate rules, but each output and notification channel can appear only once per event. Paused rules still reserve those assignments.
+- **Unknown or ambiguous name.** Copy the exact name from **Devices and examples**, including any room, number or endpoint suffix. Renaming a device or button preserves existing rules.
+- **Name or rule changed during editing.** Copy your edits, reload **Rules** and check the current names and assignments before saving again. This prevents an old draft from controlling a different device.
 
 Initial reports and old button presses never trigger new actions. After a restart, the gateway can recover a recent countdown if the motion rules still match and fresh reports show the outlet on and all sensors clear. The full delay starts again. Losing the outlet connection cancels the countdown.
 
 ## Terminal commands
 
-With the packaged gateway running, use `~/.local/bin/matterscout nodes` to find your devices. The examples use a **fictional** remote at node 21, plug at node 22 and motion sensor at node 23. Substitute your own [node and endpoint numbers](dashboard.md#terminal-controls).
+These examples use a **fictional** remote (node 21), plug (node 22) and motion sensor (node 23). Use `nodes` to find your node numbers and [`read` to check the endpoints](dashboard.md#terminal-controls).
+
+For the managed gateway, run these commands while the service is running. For a native installation, work in the directory containing `state/`. Replace the first line with `gw="$HOME/.local/bin/matter-gw"` for a standalone binary or `gw=./target/release/matter-gw` for a source build.
 
 ```bash
 gw="$HOME/.local/bin/matterscout"
@@ -138,18 +141,18 @@ gw="$HOME/.local/bin/matterscout"
 "$gw" rule test-motion 23 2
 ```
 
-`list` prints the same descriptions as the dashboard. `--ids` shows the underlying Matter numbers. `test` and `test-motion` preview enabled rules without switching power or sending notifications.
+`rule list` shows enabled and paused rules using dashboard names. Add `--ids` for Matter node and endpoint numbers. Use `rule test` for a button press or `rule test-motion` for motion and clear events. Both preview enabled rules without switching power or sending notifications.
 
-For a native build, run the same commands from the project directory with `gw=./target/release/matter-gw`. In that setup, listing and previewing rules also work from saved data while the controller is stopped.
+On a native installation, you can list and preview saved rules even while the controller is stopped.
 
-The commands below **change the saved rules**. Choose only the command you need. For the full JSON format, including door rules and notifications, use the dashboard or an [MCP client](agents.md).
+The commands below **change saved rules**. Run only the command you need. For the full JSON format, including door rules and notifications, use the dashboard or an [MCP client](agents.md).
 
 | Command | Effect |
 | --- | --- |
-| `"$gw" rule switch 21 22 1` | Assign button 2 to on and button 1 to off for outlet 1. Add `--reverse` to swap these when creating the pair. |
+| `"$gw" rule switch 21 22 1` | Set button 2 to turn outlet 1 on and button 1 to turn it off. Add `--reverse` to swap the buttons when creating the pair. |
 | `"$gw" rule add 21 2 off 22 1 --double` | Turn the outlet off on a double press of button 2. |
 | `"$gw" rule remove 21 2 off 22 1 --double` | Remove that exact double-press rule. |
-| `"$gw" rule motion 23 2 22 1 --off-delay 90` | Link motion endpoint 2 to outlet 1 or update the existing delay. |
+| `"$gw" rule motion 23 2 22 1 --off-delay 90` | Link motion endpoint 2 to outlet 1 or update the existing delay to 90 seconds. |
 | `"$gw" rule motion 23 2 22 1 --remove` | Remove that motion rule regardless of delay. |
 
-Removing a rule also removes any notification attached to it. To keep the notification, edit the JSON instead. Use the dashboard, CLI or agent tools for changes. The gateway manages its own versioned records in `~/.local/share/matterscout/state/rules.json` for the packaged installation or `state/rules.json` for a native build.
+Deleting a rule also removes its notifications. To keep a notification, edit the rule’s JSON instead. Make changes through the dashboard, CLI or agent tools. The gateway manages the versioned records in `~/.local/share/matterscout/state/rules.json` for a managed installation or `state/rules.json` for a native installation.

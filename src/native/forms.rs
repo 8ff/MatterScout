@@ -16,7 +16,25 @@ const FORBIDDEN: &str = "403 Forbidden";
 pub(super) const MAX_DEVICE_BUTTONS: usize = 64;
 
 #[derive(PartialEq, Eq)]
+pub(super) struct Composer {
+    pub key: Option<Key>,
+    pub catalog: String,
+    pub event: usize,
+    pub effects: Option<Effects>,
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub(super) struct Effects {
+    pub name: String,
+    pub power: Option<(bool, usize)>,
+    pub delay: Option<u32>,
+    pub notify: Vec<Channel>,
+    pub message: String,
+}
+
+#[derive(PartialEq, Eq)]
 pub(super) enum Action {
+    Compose(Box<Composer>),
     Theme(Theme),
     Settings(settings::Edit),
     Power(u64, u16, bool),
@@ -44,6 +62,7 @@ pub(super) enum Action {
 impl fmt::Debug for Action {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::Compose(_) => "Compose",
             Self::Theme(_) => "Theme",
             Self::Settings(_) => "Settings([redacted])",
             Self::Power(..) => "Power",
@@ -89,7 +108,9 @@ fn bounded_fields(
 }
 
 pub(super) fn parse(path: &str, body: &str, token: &str) -> Parsed<Action> {
-    let mut fields = if path == "/device" {
+    let mut fields = if path == "/rules/draft" {
+        bounded_fields(body, token, 11)?
+    } else if path == "/device" {
         // CSRF, node, name, room, label revision and one field per button.
         bounded_fields(body, token, 5 + MAX_DEVICE_BUTTONS)?
     } else {
@@ -149,6 +170,50 @@ pub(super) fn parse(path: &str, body: &str, token: &str) -> Parsed<Action> {
                 return Err(BAD);
             }
             Action::Pair(code)
+        }
+        "/rules/compose" | "/rules/draft" => {
+            let key = rule_key(&take("id")?, &take("version")?)?;
+            let catalog = revision(&take("catalog")?)?;
+            let event = decimal(&take("event")?)?;
+            let effects = if path == "/rules/draft" {
+                let name = take("name")?.trim().to_owned();
+                let power = match take("power")?.as_str() {
+                    "" => None,
+                    choice => {
+                        let (mode, output) = choice.split_once('-').ok_or(BAD)?;
+                        Some((state(mode)?, decimal(output)?))
+                    }
+                };
+                let delay = fields.remove("delay").map(|s| decimal(&s)).transpose()?;
+                let mut notify = vec![];
+                for (field, channel) in [("slack", Channel::Slack), ("script", Channel::Script)] {
+                    if let Some(v) = fields.remove(field) {
+                        if v.as_str() != "yes" {
+                            return Err(BAD);
+                        }
+                        notify.push(channel);
+                    }
+                }
+                let message = fields
+                    .remove("message")
+                    .map(|s| s.trim().to_owned())
+                    .unwrap_or_default();
+                Some(Effects {
+                    name,
+                    power,
+                    delay,
+                    notify,
+                    message,
+                })
+            } else {
+                None
+            };
+            Action::Compose(Box::new(Composer {
+                key,
+                catalog,
+                event,
+                effects,
+            }))
         }
         "/rules/json" => Action::Json {
             key: rule_key(&take("id")?, &take("version")?)?,

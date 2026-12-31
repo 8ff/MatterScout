@@ -1,13 +1,13 @@
 ## What changes and why?
 
-<!-- Describe the user-visible behavior or the problem this solves. -->
+<!-- Describe the problem and what users will see after this change. -->
 
 ## How did you verify it?
 
-<!-- List the checks you ran and what needs hardware testing. Use fictional data for UI screenshots. -->
+<!-- List the checks you ran and any remaining hardware tests. Use fictional data in screenshots. -->
 
 ## Impact on existing installations
 
-<!-- Mention any changes to saved state, pairing, rules, access or recovery. Omit this section if none. -->
+<!-- Describe changes to saved state, pairings, rules, access or recovery. Omit this section if none apply. -->
 
-<!-- Keep setup codes, QR labels, credentials, private logs and household details out of the diff and discussion. Preserve third-party notices. -->
+<!-- Review the diff and attachments for setup codes, QR labels, credentials, logs, backups and household details. Remove private data and preserve third-party notices. -->

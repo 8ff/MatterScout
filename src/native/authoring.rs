@@ -3,7 +3,7 @@
 mod catalog;
 mod devices;
 mod directory;
-pub(super) use directory::Directory;
+pub(super) use directory::{Directory, EventChoice};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};

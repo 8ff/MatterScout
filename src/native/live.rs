@@ -593,7 +593,7 @@ impl<C: Crypto> Stack<'_, C> {
     }
 }
 
-fn thread_dataset() -> Result<Zeroizing<Vec<u8>>> {
+pub(super) fn thread_dataset() -> Result<Zeroizing<Vec<u8>>> {
     let hex = Zeroizing::new(Router::inside().dataset()?);
     let mut bytes = Zeroizing::new(Vec::with_capacity(hex.len() / 2));
     for offset in (0..hex.len()).step_by(2) {

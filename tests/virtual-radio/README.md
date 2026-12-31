@@ -1,31 +1,28 @@
 # Test the packaged image with virtual Thread radios
 
-From the repository root, use a regular account on x86-64 or ARM64 Linux with
-[rootless Podman](../../docs/installation.md), IPv6 and `/dev/net/tun`.
-Build the candidate once, or substitute a trusted local tag or image ID in
-the second command.
+Test Thread startup and recovery without USB hardware. For Matter pairing and rules, use the [accessory simulator](../../TESTING.md#testing-matterscout).
+
+## Requirements
+
+- x86-64 or ARM64 Linux, [rootless Podman](../../docs/installation.md#prepare-the-host), IPv6 and access to `/dev/net/tun`
+- Python 3.9+, Bash, GCC/G++ with static libraries, CMake, Ninja, curl, GNU tar and coreutils. Debian 13 build packages include `build-essential`, `cmake`, `ninja-build` and `curl`.
+
+## Run the test
+
+Run as a regular user from the project root. If you already have a trusted local image, use its tag or ID in the second command.
 
 ```sh
-podman build -f Containerfile -t localhost/matterscout:test .
-python3 tests/virtual-radio/run.py localhost/matterscout:test
+podman --remote=false build -f Containerfile -t localhost/matterscout:test .
+python3 -I tests/virtual-radio/run.py localhost/matterscout:test
 ```
 
-The test uses Python 3.9+, Bash, GCC/G++ with static libraries, CMake, Ninja,
-curl, GNU tar and coreutils. On Debian 13 the build dependencies include
-`build-essential`, `cmake`, `ninja-build` and `curl`. The first run downloads
-[three pinned archives](build.sh), checks their SHA-256 digests and builds
-OpenThread's radio co-processor and minimal Thread device simulators. Allow a
-few minutes. Simulator binaries, downloads and `build.log` stay under
-`target/virtual-radio/`.
+The first run verifies [three pinned downloads](build.sh) with SHA-256 and builds two OpenThread simulators. Allow several minutes. Downloads, binaries and `build.log` stay in `target/virtual-radio/`.
 
-The first boot consumes the installer's private `state/.starting` marker.
-The second container must recover the original Thread dataset and controller
-identity. Both boots check dashboard sign-in, the radio health card, the
-neighbor table and a fresh `_matter._tcp` registration through the MatterScout
-CLI. A final launch must reject empty state without the marker. Test
-containers and temporary state are removed on exit.
+## Expected results
 
-The radios exchange simulated frames on private loopback. No host ports,
-USB devices, Bluetooth bus or existing gateway data are shared. The peer
-implements Thread and SRP only. For Matter pairing and rule behavior, run
-[the accessory simulator](../../TESTING.md#testing-matterscout).
+1. First boot consumes `state/.starting` and creates a Thread network and controller identity.
+2. The test downloads an encrypted backup from the dashboard, reviews it and restores it on a fresh installation. The original browser session, network and identity survive the move.
+3. A replacement container restarts from the restored state. Each boot checks radio health, the neighbor table and a fresh `_matter._tcp` service registration.
+4. Startup with empty, unmarked state exits with status 78 and leaves the directory unchanged.
+
+Look for **Passed**. The radios use private loopback with no host ports, USB devices, Bluetooth bus or gateway data shared. The test removes its containers and temporary state on exit.

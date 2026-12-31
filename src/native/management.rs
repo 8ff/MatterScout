@@ -169,7 +169,9 @@ impl Gateway<'_> {
             return Outcome::Rejected;
         }
         let result = match action {
-            Action::Power(..) | Action::Json { .. } | Action::Theme(_) => return Outcome::Rejected,
+            Action::Power(..) | Action::Compose(_) | Action::Json { .. } | Action::Theme(_) => {
+                return Outcome::Rejected;
+            }
             Action::Settings(edit) => {
                 return match self.settings.apply(edit).await {
                     Ok(()) => Outcome::Done,

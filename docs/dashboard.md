@@ -2,38 +2,56 @@
 
 [MatterScout](../README.md) · [Rules](rules.md) · [Notifications](notifications.md) · [Agents](agents.md)
 
-Use the dashboard to [pair a device](#pair-a-device), [watch events](#watch-events) or [inspect the Thread mesh](#read-the-thread-mesh). The gateway runs the rules, so closing the browser leaves your controls working. All pages work with JavaScript disabled.
+Use the [dashboard](http://127.0.0.1:5580/) on the gateway or [connect over SSH](operations.md#remote-dashboard-and-mcp) from another computer. The dashboard works without JavaScript. Rules keep running when you close the browser.
 
-## Before connecting a USB stick
+[Sign in](#sign-in) · [Check gateway health](#check-gateway-health) · [Pair a device](#pair-a-device) · [Watch events](#watch-events) · [Read the Thread mesh](#read-the-thread-mesh)
 
-[Start the dashboard](installation.md#try-the-dashboard) and open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). **No USB stick detected** means this process cannot see a base SLZB-07. Choose **Try sample devices** to use a temporary home without signing in. The **Demo mode** banner stays visible while you work. Click **Press 1** or **Press 2** on the wall switch to try its rules. You can explore sample readings and the mesh, but the demo doesn't generate live sensor traffic. Stop the process with Ctrl+C to discard changes.
+## USB radio status
 
-A configured gateway waiting for its stick shows a status page and retries automatically. Reconnect the original stick and check its [serial permissions](installation.md#prepare-the-usb-radio). Unplugging the radio clears temporary permissions. The page can be unavailable briefly while Thread starts. Refresh after a minute and sign in once the gateway is ready.
+For real accessories, connect one [supported radio](installation.md#prepare-the-usb-radio) and use the managed gateway. The [demo](installation.md#try-the-dashboard) runs without hardware.
+
+On an installed gateway, reconnect the original stick and check [serial permissions](installation.md#prepare-the-usb-radio). Unplugging clears temporary access. The gateway retries automatically. If the page disappears while Thread starts, refresh after a minute.
 
 ## Sign in
 
-1. [Start the gateway](installation.md) and open the [local dashboard](http://127.0.0.1:5580/) on the same computer. For a separate Linux host, use the [SSH tunnel](operations.md#remote-dashboard-and-mcp).
-2. On the gateway, run `~/.local/bin/matterscout login` as the user who installed it. For a native build, run `./matter-ai login` in the project directory instead.
-3. Paste the one-time code and choose **Sign in**. Use the same hostname when you return.
+On a new [managed installation](installation.md), enter the **setup code** from the installer terminal. Choose **Start a new gateway** for a new home or [import your encrypted backup](operations.md#move-to-another-linux-host) to keep existing pairings. Once the service starts, the terminal prints a separate **sign-in code**.
 
-Login works without Codex or a cloud account. Each code works once and expires after ten minutes or eight incorrect attempts. Run the command again to replace an unused code. The gateway ignores spaces, hyphens and letter case.
+To add another browser, choose **Settings → Access → Browsers → Get a sign-in code** in a signed-in browser or request a code from the gateway terminal.
 
-The browser stays signed in for up to 30 days, including across gateway restarts. Use **Settings → Access → Sign out** for this browser. To sign out every browser, run `~/.local/bin/matterscout auth logout` or, for a native build, `./matter-ai logout`. [Agent access](agents.md) is managed separately.
+| Installation | Get a sign-in code | Sign out all browsers |
+| --- | --- | --- |
+| Managed gateway | `~/.local/bin/matterscout login` | `~/.local/bin/matterscout auth logout` |
+| Standalone binary, in the gateway’s working directory | `~/.local/bin/matter-gw auth login` | `~/.local/bin/matter-gw auth logout` |
+| Source build, in the project directory | `./matter-ai login` | `./matter-ai logout` |
 
-In **Settings → Appearance**, choose Amber, Dracula, Nord, Catppuccin Mocha or Solarized Light. The choice stays in that browser for up to a year. [Notifications](notifications.md) apply across the gateway.
+Enter the code and choose **Sign in**. Spaces, hyphens and letter case don’t matter. The code expires after one use, 10 minutes or eight incorrect attempts. Issuing another code cancels the previous one. Keep codes private. Anyone signed in can control devices and export a backup.
+
+Browser sessions last up to 30 days across gateway restarts. Use the same hostname when you return.
+
+- **Settings → Access → Sign out** ends this session.
+- **Settings → Access → Browsers → Sign out all browsers** ends every browser session and cancels pending sign-in codes. [Agent access](agents.md) is separate.
+- **Settings → Appearance** changes the theme for this browser only. [Notifications](notifications.md) apply across the gateway.
+
+## Check gateway health
+
+**Settings → Gateway → Check gateway health** shows the version, Thread status, Bluetooth availability and Thread service registrations. A registration can outlast a connection. Check [device status](#understand-device-status) for current reports.
+
+- On the managed systemd service or a standalone binary installed by `get.sh`, **Check for updates** contacts GitHub and lets you review the release before [installing it](operations.md#update-an-installation).
+- **Settings → Move or back up your gateway → Export a backup** lets you download an [encrypted backup](operations.md#back-up-the-gateway). Keep the passphrase safe.
+- **Settings → Gateway → Stop this gateway for a move** stops the managed gateway and disables automatic startup. Use the same browser within 15 minutes of export, before making further changes. The stop control is available only under systemd. Follow the [migration guide](operations.md#move-to-another-linux-host) before moving the radio.
 
 ## Supported devices
 
-Look for **Matter over Thread** and **Bluetooth LE setup** in the product specifications. MatterScout uses Bluetooth for pairing and Thread for everyday control. It does not pair Zigbee or Matter-over-Wi-Fi devices.
+Look for **Matter over Thread** with **Bluetooth LE setup**. MatterScout uses Bluetooth for pairing and Thread for everyday control. It doesn’t pair Zigbee or Matter-over-Wi-Fi accessories.
 
-Pairing requires a device certificate chain that matches one of the gateway's [production trust roots](../src/native/trust/README.md). The gateway uses a local snapshot without an online revocation check.
+The device’s certificate chain must match one of the gateway’s [production trust roots](../src/native/trust/README.md). The gateway checks a local snapshot without an online revocation check.
 
-After pairing, check **Details** for readings and **Rules → Devices and examples** for usable events and actions. Support depends on the functions the accessory reports. A device can join Thread even if MatterScout cannot use any of its features yet. You can keep it paired and [request support](#request-support-for-a-device).
+Open **Details** for readings and **Rules → Devices and examples** for events and actions. A device can pair even if MatterScout can’t use its features yet. You can keep it paired and [request support](#request-support-for-a-device).
 
 | Feature | What MatterScout can do |
 | --- | --- |
 | On/Off | Switch a light, relay or plug and verify the result. The endpoint must accept both On and Off. Dimming and color controls are unavailable. |
-| Buttons | Use single and double presses on switches that support Matter's `MultiPressComplete` event and a press count of at least two. |
+| Buttons | Use single and double presses on switches that support Matter’s `MultiPressComplete` event and a press count of at least two. |
 | Occupancy | Detect motion and start a [shutoff timer](rules.md#motion-lighting) when the sensor reports clear. |
 | Boolean State | Show changes and send notifications. Only a [recognized contact](rules.md#door-and-window-rules) can switch power on open or close. |
 | Temperature and humidity | Show live readings and changes in **Events**. |
@@ -41,7 +59,7 @@ After pairing, check **Details** for readings and **Rules → Devices and exampl
 
 ### Tested models
 
-The following IKEA models have been tested with MatterScout. Each model links to its manual. For other devices, follow the manufacturer's instructions to open the Matter pairing window.
+These IKEA models have been tested with MatterScout. Each link opens the manufacturer’s manual.
 
 | Model | Open the Matter pairing window | What to check in MatterScout |
 | --- | --- | --- |
@@ -53,77 +71,79 @@ The following IKEA models have been tested with MatterScout. Each model links to
 
 ## Pair a device
 
-Bring one unpaired accessory close to the gateway computer's Bluetooth adapter. Open the Matter pairing window using the device manual or the [tested models](#tested-models) table. Keep setup numbers, QR text and photos private.
+Bring one unpaired accessory close to the gateway’s Bluetooth adapter and open its Matter pairing window. See the [tested models](#tested-models) or the device manual. On accessories that offer both Wi-Fi and Thread, select Thread first.
 
-1. Open **Add device**. Choose one input method from the table below.
-2. Keep the accessory nearby. The progress page updates every two seconds as MatterScout connects over Bluetooth, verifies the device, adds it to Thread and discovers its controls. Allow several minutes. You can leave and return to **Add device** while pairing continues.
-3. Select **Name this device** or **Open device**. Check its available controls and readings. New devices start with no rules assigned.
+Open **Add device**. If you’re unsure whether the accessory is in pairing mode, **Scan nearby devices** listens for Matter advertisements over Bluetooth for 10 seconds. Model names are hints. Use the code on the accessory to pair it.
 
-| What you have | What to enter |
+| Input | How to pair |
 | --- | --- |
-| Manual code | Type the 11 or 21 digits, including leading zeros. Spaces and hyphens are optional. Select **Start pairing**. |
-| Decoded QR text | Paste the entire `MT:` string with all punctuation. Select **Start pairing**. |
-| QR photo | Expand **Pair from a QR photo**, choose a JPEG or PNG and select **Pair from photo**. |
+| Manual code | Enter all 11 or 21 digits, including leading zeros. Spaces and hyphens are optional. Choose **Start pairing**. |
+| Decoded QR text | Paste the full `MT:` string, including punctuation. Choose **Start pairing**. |
+| QR photo | Expand **Pair from a QR photo**, select a JPEG or PNG and choose **Pair from photo**. |
 
-Use a single clear QR code with the **Matter logo** and a white margin. The photo limit is 8 MiB, 25 megapixels and 8,192 pixels per side. The gateway decodes the photo locally and discards it.
+The dashboard masks typed codes and pasted QR text. Keep codes and photos private. Use a clear photo of one QR code with the Matter logo and a white margin. Photos must be 32–8,192 pixels per side, up to 25 megapixels and 8 MiB. The gateway decodes the photo locally and discards it.
 
-The dashboard shows the code as you type. For hidden input, run `~/.local/bin/matterscout pair --hidden` or, for a native build, `./target/release/matter-gw pair --hidden`. Omit `--hidden` for visible input. The terminal and browser share one pairing slot.
+Pairing can take up to five minutes. Keep the accessory nearby while MatterScout verifies it, connects it to Thread and discovers its features. You can return to **Add device** to check progress. Once paired, choose **Name this device** or **Open device**. New devices have no rules assigned.
+
+To pair from a terminal, run `~/.local/bin/matterscout pair --hidden` on the managed gateway or `./target/release/matter-gw pair --hidden` in a source checkout. Only one pairing can run at a time across the dashboard and terminal.
 
 ### If pairing stops
 
-For a device that offers both Wi-Fi and Thread, select Thread on the device before pairing. Check **Devices** before starting over. A pending entry means the gateway reserved a node number. If it could not confirm pairing, wait at least 4 minutes and 5 seconds from the reservation. Wake the accessory and choose **Details → Retry discovery**.
+- **No nearby device** — Check Bluetooth in [Gateway health](#check-gateway-health). Wake the accessory, move it closer and reopen its pairing window.
+- **Verification failed** — Check the setup code, the gateway’s clock and the [device requirements](#supported-devices).
+- **Setup needs attention** — Check **Devices** before pairing again. **Pending** means the gateway reserved a node number. If setup was interrupted, allow at least 4 minutes and 5 seconds from the reservation, then wake the accessory and choose **Details → Retry discovery**.
 
 ## Name devices and buttons
 
-On **Devices**, open **Details → Name and room**. Choose a name that describes what the device controls, such as `Entry light` for a plug powering a lamp. Add a room if useful. Leave the name empty to restore the product name.
+Open **Devices → Details → Name and room**. Name the device for what it controls, such as `Entry light` for a plug powering a lamp. The room is optional. Clear the name to use the product name.
 
-For a remote, open the **Events** link under **Button names**. Press each button separately and note the reported number. Give each a distinct label such as `ON` or `OFF`, then choose **Save changes**. Leave a field empty to use the numbered label, such as `Button 1`.
+For a remote, open **Events** under **Button names** and press each button to identify its number. Give each button a distinct label or leave it blank to keep its default, such as `Button 1`. Choose **Save changes**.
 
-The gateway stores names locally. [Authorized agents](agents.md#choose-a-connection) can read them and [notifications](notifications.md) can include them. The limits are 64 characters for a display name, 48 for a room and 32 for a button. Renaming a device or button updates existing rule descriptions without changing their behavior. Assign actions in [Rules](rules.md).
+Names can contain up to 64 characters, rooms 48 and button labels 32. Renaming updates [rule descriptions](rules.md) without changing what the rules do. The gateway stores names locally. [Authorized agents](agents.md#choose-a-connection) can read them and [notifications](notifications.md) can include them.
 
 ## Switch a light, plug or relay
 
-On **Devices**, find the accessory and check the current **Power** value. If it has multiple outputs, select the right endpoint. Choose **On** or **Off**. The gateway reads back the state before showing **Power change confirmed**. If the result is uncertain, check **Details → Read now** before retrying.
+On **Devices**, find the accessory and select the correct output if it has several. Choose **On** or **Off**. The gateway reads back the state before showing **Power change confirmed**.
 
-If you see **Controls unavailable**, wait for the device's power report to arrive. Open **Details** to check the subscriptions. A device recovering from a power loss may take time to rejoin Thread.
+For an unconfirmed change, use **Details → Read now** before retrying. If you see **Controls unavailable**, check the subscriptions in **Details** and wait for a power report. A device recovering from a power loss can take time to rejoin Thread.
 
 ## Watch events
 
-Open **Events** and filter by device to identify a button or check a sensor. To test a rule that turns a light on, start with the light off. Switch to **All devices** so you can see both the triggering event and the light's power report.
+Filter **Events** by device to identify a button or check a sensor. Choose **All devices** to see a rule’s trigger and the resulting power report together.
 
-- **Events** refreshes every three seconds. The gateway keeps the latest 64 changes across all devices in memory. Restarting clears that list. A connected remote may show **No press yet**.
-- **Devices** refreshes every 12 seconds and includes up to eight recent changes. Select **Pause refresh** to hold a page still, then resume with the play icon. The gateway keeps processing reports while the page is paused.
-- **Details → Read now** asks the accessory for its current values. The separate **Direct reading** section shows the age of that snapshot. Battery and meter data appear when available. Sleeping devices may take up to a minute to reply.
+- **Events** refreshes every three seconds. The gateway keeps the latest 64 changes across all devices in memory until it restarts. A connected remote may show **No press yet**.
+- **Devices** refreshes every 12 seconds and shows up to eight recent changes. **Pause refresh** holds the page still until you choose **Resume refresh**. The gateway keeps processing reports.
+- **Details → Read now** requests current values, including battery or meter readings where available. **Direct reading** shows the age of that snapshot. Sleeping devices may take up to a minute to reply.
 
 ## Understand device status
 
-A subscription is a stream of reports about one function. A remote can report each button separately. The online count excludes the USB gateway and devices with no supported live reports.
+A subscription can carry live reports for several functions. The dashboard tracks each function separately. A remote can report each button separately. The online count excludes the USB gateway and devices without supported live reports.
 
 | Status | What it means |
 | --- | --- |
 | **Online** | All supported subscriptions are active. |
-| **Partial** | Some reports are missing. Open **Details** to see which ones are active. |
-| **Offline** | The device supports live reports but none are active. It may still be reconnecting. |
-| **Paired** | Pairing succeeded. MatterScout has no live reports to check connectivity. Look for **Read now** for measurements available on request, such as battery level. If **Read now** is absent, there are no supported readings yet. |
+| **Partial** | Some reports are missing. Open **Details** to see which subscriptions are active. |
+| **Offline** | No supported subscription is active. The device may still be reconnecting. |
+| **Paired** | The device has no supported live reports. **Read now** appears if measurements are available on request. |
 | **Pending** | Setup is incomplete. Wake the device and [retry discovery](#if-pairing-stops). |
 
 ## Request support for a device
 
-If a paired device is missing a control, reading or rule event, sign in and open **Devices → Details → Preview support report**. Keep the device nearby and awake so it can reply. The preview is read-only. It does not change settings or add controls.
+If a control, reading or rule event is missing, open **Devices → Details → Preview support report**. Keep the device nearby and awake. The preview is read-only.
 
-**Used by MatterScout** lists common features that supply readings, controls or events. **Also advertised** lists other common features discovered on the device. For example, a light can offer level control even when MatterScout can only switch it on and off. The full report also includes IDs for features without a known name.
+**Used by MatterScout** lists features the gateway uses for readings, controls or events. **Also advertised** lists other features the device reports. The full report includes numeric IDs even for features without a known name.
 
-[![A fictional device report showing the difference between On/off and Level control](images/support.png)](images/support.png)
+[![Example support report showing On/off and Level control](images/support.png)](images/support.png)
 
-Review the JSON before sharing it. The report describes the model and its capabilities using numeric identifiers. It leaves out names, unique device identifiers, setup codes and live readings. **Download JSON** saves `matterscout-device-report.json` locally. MatterScout never uploads the report.
+**Download JSON** saves `matterscout-device-report.json` locally. The report omits names, unique device identifiers, setup codes and live readings. MatterScout never uploads it.
 
-To share it, open a [**Device support request**](../CONTRIBUTING.md#request-device-support) in the project's GitHub repository. Describe the missing feature. Attaching a reviewed report is optional, and even a **Partial report** can help. GitHub issues are public. GitHub uploads attachments as soon as you select them. If pairing failed or the device cannot respond, you can still file an issue with the model name and a public product link. Keep QR labels and setup codes private.
+Review the file before attaching it to a [device support request](../CONTRIBUTING.md#request-device-support). GitHub issues are public and attachments upload as soon as you select them. A partial report can help. If the device can’t pair or respond, include its model and a public product link. Keep QR labels and setup codes private.
 
 ## Read the Thread mesh
 
 ![Example map with two routers and a remote that changed parents](images/mesh.png)
 
-Open **Thread mesh** to see which radios can hear each other. A plug may relay traffic for one sensor while another talks directly to the gateway. The spacing is schematic. Select a named device to see its details.
+**Thread mesh** shows which radios can hear each other. A plug may relay traffic from a sensor to the gateway. Spacing is schematic. Select a device name for details.
 
 | What you see | How to read it |
 | --- | --- |
@@ -131,20 +151,20 @@ Open **Thread mesh** to see which radios can hear each other. A plug may relay t
 | Dashed line | An end device and its current parent router. |
 | Link quality | 1 to 3, with 3 strongest. In and out refer to the router in **Connection**. Bars show the weaker direction when both are available. |
 | RSSI | Signal strength at the receiver. A reading of −55 dBm is stronger than −75 dBm. |
-| Age | Time since the receiver last heard its neighbor at the moment of measurement. A dash means the reading is missing. |
+| Age | How long before the survey the receiver last heard its neighbor. A dash means the reading is missing. |
 | Location unknown | The survey could not match this paired device to a single radio. Check **Devices** for its report status. |
 
-A survey may show routers before sleeping sensors respond. The page checks for progress every three seconds and keeps the previous map visible during a refresh.
+A survey can show routers before sleeping sensors respond. The page checks progress every three seconds and keeps the previous map visible during a refresh.
 
-- **Refresh** reuses a survey across tabs for 30 seconds unless the device list changes.
-- **Start live** checks again 60 seconds after each survey finishes.
+- **Refresh** reuses the same survey across tabs for 30 seconds unless the device list changes.
+- **Start live** checks again 60 seconds after each completed survey.
 - **Pause live** or leave the page to stop updates in that tab.
 
-The timestamp marks the survey start in UTC. When a known device changes parents, the next survey names both parents below the diagram. Thread router numbers can change. Use the **#** Matter node number for terminal commands.
+The timestamp marks the survey start in UTC. If a known device changes parents, the next survey names both parents below the map. Thread router numbers can change. For terminal commands, use the Matter node number marked **#**.
 
 ## Terminal controls
 
-Use the account that installed MatterScout. With the packaged gateway running, these commands work from any directory. For a native build, start in the project directory and set `gw=./target/release/matter-gw` in place of the first line.
+Use the account that installed the gateway. For a native installation, run these commands in the directory containing `state/`. Replace the first line with `gw="$HOME/.local/bin/matter-gw"` for a standalone binary or `gw=./target/release/matter-gw` for a source build.
 
 ```bash
 gw="$HOME/.local/bin/matterscout"
@@ -153,18 +173,18 @@ gw="$HOME/.local/bin/matterscout"
 "$gw" watch
 ```
 
-Use Ctrl+C to exit `watch`. It attaches to a running controller. On a native installation with just the Thread router running, `watch` starts a read-only controller. Stop it before starting the normal service.
+Press Ctrl+C to exit `watch`. It attaches to the running controller. On a native installation with only the Thread router running, `watch` starts a read-only controller. Stop it before starting the normal service.
 
-The following examples use **fictional** node numbers. Replace `21` with your remote and `22` with your plug from `nodes`. A node identifies an accessory. An endpoint identifies a function on that accessory.
+A node identifies an accessory. An endpoint identifies a function on that accessory. Replace the example node numbers `21` and `22` with those from `nodes` and confirm the power endpoint with `read` before switching a real device.
 
 | Command | Effect |
 | --- | --- |
 | `"$gw" watch 21` | Follow reports from one remote. |
 | `"$gw" read 22` | Read the plug and identify its power endpoint. |
-| `"$gw" refresh 22` | Retry discovery of the device's endpoints. |
+| `"$gw" refresh 22` | Retry discovery of the device’s endpoints. |
 | `"$gw" power 22 1 on` | Switch on the plug at endpoint 1 and verify its state. |
 | `"$gw" power 22 1 off` | Switch it off and verify its state. |
 
-The last two commands switch real hardware. Confirm the node and endpoint first. If a command times out, use `read` to check the result. The controller avoids automatically repeating an unconfirmed power command.
+If a power command times out, check the result with `read` before retrying. MatterScout doesn’t automatically repeat an unconfirmed command.
 
-Next, [write a rule](rules.md), [connect an agent](agents.md) or [troubleshoot the gateway](operations.md#troubleshooting).
+[Write a rule](rules.md) · [Connect an agent](agents.md) · [Troubleshoot the gateway](operations.md#troubleshooting)

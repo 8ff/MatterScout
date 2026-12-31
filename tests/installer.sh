@@ -54,11 +54,21 @@ case "$cmd" in
         case "$2" in
             daemon-reload)
                 if [[ $FAULT == reload && $pin == "$IMAGE" ]]; then exit 1; fi ;;
-            stop) rm -f -- "$ACTIVE" ;;
+            stop)
+                rm -f -- "$ACTIVE"
+                if [[ $FAULT == stop-error ]]; then exit 1; fi
+                if [[ $FAULT == term-stop ]]; then
+                    [[ $PPID == "$MOCK_INSTALLER_PID" ]]
+                    kill -TERM "$MOCK_INSTALLER_PID"
+                fi ;;
             start|restart)
                 [[ -f $UNIT && -x $LAUNCHER ]]
                 printf '%s\n' "$pin" > "$ACTIVE"
                 # A command can fail even if systemd already started the unit.
+                if [[ $FAULT == hup-start && $pin == "$IMAGE" ]]; then
+                    [[ $PPID == "$MOCK_INSTALLER_PID" ]]
+                    kill -HUP "$MOCK_INSTALLER_PID"
+                fi
                 if [[ $FAULT == start && $pin == "$IMAGE" ]]; then exit 1; fi ;;
             enable)
                 [[ $3 == matterscout.service && -f $ACTIVE && $(<"$ACTIVE") == "$pin" ]]
@@ -125,8 +135,8 @@ case "$cmd" in
         # Simulate a disk error after creating otbr but before the marker.
         if [[ $FAULT == partial ]]; then
             for arg in "$@"; do
-                if [[ $arg == "$HOME/"*/.starting ]]; then
-                    /usr/bin/mkdir -p -- "${arg%/.starting}/otbr"
+                if [[ $arg == "$HOME/"*/.awaiting-setup ]]; then
+                    /usr/bin/mkdir -p -- "${arg%/.awaiting-setup}/otbr"
                     exit 1
                 fi
             done
@@ -137,6 +147,10 @@ case "$cmd" in
         exec /usr/bin/install "$@" ;;
     mv)
         if [[ $FAULT == move && ${!#} == "$UNIT" ]]; then exit 1; fi
+        if [[ $FAULT == hup-replace && ${!#} == "$UNIT" ]]; then
+            [[ $PPID == "$MOCK_INSTALLER_PID" ]]
+            kill -HUP "$MOCK_INSTALLER_PID"
+        fi
         # A restore created its destination after the installer's preflight.
         if [[ $FAULT == arrival && ${!#} == "$HOME/.local/share/matterscout/state" ]]; then
             /usr/bin/mkdir -m 700 -- "${!#}"
@@ -158,6 +172,9 @@ case $1 in
         flock -n 9
         printf '@cleanup:%s\n' "${pin:0:1}" >> "$LOG"
         [[ $FAULT != cleanup ]] ;;
+    setup)
+        [[ -d $base/state/.awaiting-setup && ! -e $ACTIVE && $FAULT != wizard ]]
+        mv -T "$base/state/.awaiting-setup" "$base/state/.starting" ;;
     ready) [[ -f $ACTIVE && $(<"$ACTIVE") == "$pin" && $FAULT != failed && $FAULT != timeout ]] ;;
     login) [[ -t 1 ]] || exit 99; echo 'fixture-login' ;;
     *) exit 99 ;;
@@ -204,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     log = root / "calls"
     commands = root / "bin"
     commands.mkdir()
-    for cmd in "awk bash cat chmod cmp cp dirname flock gzip mktemp rm rmdir sha256sum stat tail tar touch".split():
+    for cmd in "awk bash cat chmod cmp cp dirname flock gzip mktemp rm rmdir sha256sum stat sync tail tar touch".split():
         (commands / cmd).symlink_to("/usr/bin/" + cmd)
     (commands / "sleep").symlink_to("/usr/bin/true")
     for cmd in (
@@ -246,7 +263,8 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
             os.set_blocking(master, False)
         try:
             result = subprocess.run(
-                ["/usr/bin/bash", script, *args], cwd=root, env=dict(env, IMAGE=image_id, FAULT=fault),
+                ["/usr/bin/bash", "-c", 'export MOCK_INSTALLER_PID=$$; exec /usr/bin/bash "$@"',
+                 "installer-fixture", script, *args], cwd=root, env=dict(env, IMAGE=image_id, FAULT=fault),
                 stdin=slave if tty else subprocess.DEVNULL,
                 stdout=slave if tty else subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
             )
@@ -459,10 +477,15 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     original = snapshot(managed)
     write(pkg / "deploy/matterscout", LAUNCHER + "# version three\n", 0o755)
     write(pkg / "deploy/matterscout.service", "version three unit\n")
-    for fault in ("cleanup", "move", "reload", "start", "enable", "timeout"):
+    for fault in ("stop-error", "term-stop", "cleanup", "move", "hup-replace",
+                  "reload", "start", "hup-start", "enable", "timeout"):
         calls, _ = run(image="c", fault=fault, rc=1)
-        steps = ["stop:b", "cleanup:b"]
-        if fault in ("reload", "start", "enable", "timeout"):
+        steps = ["stop:b"]
+        if fault in ("stop-error", "term-stop"):
+            assert "cleanup-stopped" not in calls and "mv " not in calls
+        else:
+            steps.append("cleanup:b")
+        if fault in ("reload", "start", "hup-start", "enable", "timeout"):
             steps.append("daemon-reload:c")
             if fault != "reload":
                 steps.append("start:c")
@@ -539,16 +562,25 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
                 if fault == "arrival":
                     current.rmdir()  # The competing empty directory must survive intact.
                 assert not current.exists()
+        if not mode:
+            calls, _ = run(*mode, fault="wizard", rc=1)
+            assert (current / ".awaiting-setup").is_dir() and not (current / ".starting").exists()
+            assert " start " not in calls and not active.exists()
         calls, _ = run(*mode)
         assert "cleanup-stopped" not in calls
         if not mode:
             sequence(calls, "daemon-reload:a", "start:a", "enable:a")
             assert calls.index(" enable ") > calls.index("launcher ready") and active.exists()
         assert (fresh / pin.relative_to(home)).read_text() == "a" * 64 + "\n"
-        first = current / ".starting"
+        first = current / (".awaiting-setup" if mode else ".starting")
         for path in (current, current / "otbr", first):
             assert path.is_dir() and stat.S_IMODE(path.stat().st_mode) == 0o700
         assert not list(first.iterdir())
+        if mode:
+            first.rename(current / ".starting")  # The older staged installer.
+            calls, output = run(*mode, image="b")
+            assert first.is_dir() and not (current / ".starting").exists()
+            assert "matterscout setup" in output and " start " not in calls
         first.rmdir()  # Simulate completed initialization.
         run(*mode)
         assert not first.exists(), "a repeat install must never authorize reinitialization"

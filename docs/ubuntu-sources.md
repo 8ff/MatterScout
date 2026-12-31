@@ -1,8 +1,8 @@
 # Ubuntu sources for the Linux amd64 and arm64 images
 
-The [OpenThread base image](../Containerfile) includes Ubuntu 24.04 packages. This list covers all layers of the pinned runtime. The image also contains this index at `/usr/local/share/doc/matterscout/ubuntu-sources.md`. For the application, Rust crates and other runtime components, see [third-party notices](../THIRD_PARTY.md).
+This index lists the source packages for Ubuntu 24.04 software in the [pinned OpenThread base image](../Containerfile). MatterScout includes a copy at `/usr/local/share/doc/matterscout/ubuntu-sources.md`. For MatterScout, Rust crates and other runtime components, see [third-party notices](../THIRD_PARTY.md).
 
-Each link opens the matching source package description in the [Ubuntu snapshot archive](https://ubuntu.com/server/docs/how-to/software/snapshot-service/). It lists the source files and their checksums. Download the listed files from the same directory as the `.dsc`, or use `dget --download-only` from the Debian or Ubuntu `devscripts` package with the linked URL.
+Each `.dsc` file in the [Ubuntu snapshot archive](https://ubuntu.com/server/docs/how-to/software/snapshot-service/) lists the source files and their checksums. Download the files from the same directory as the `.dsc`, or run `dget --download-only URL` with the link from the table. Debian and Ubuntu provide `dget` in the `devscripts` package.
 
 | Source package | Version | Download |
 | --- | --- | --- |

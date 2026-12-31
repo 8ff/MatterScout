@@ -247,6 +247,10 @@ pub(super) fn render(
         Some(super::Notice::AccessWarning(_)) => (notice, None),
         _ => (None, notice),
     };
+    if !data.preview {
+        super::migration::settings(html, csrf);
+        super::gateway::settings(html, csrf);
+    }
     super::access::settings(html, csrf, data, access_issue);
     html.push_str(r##"<section id="notifications"><div class="heading"><h2>Notifications</h2><a href="/rules">View rules</a></div>"##);
     super::feedback(html, notice);
@@ -254,7 +258,7 @@ pub(super) fn render(
         html.push_str(r#"<p class="notice">Notifications are disabled. Check the contents and permissions of <code>state/settings.json</code> and restart the gateway.</p></section>"#);
         return;
     }
-    html.push_str(r#"<p class="quiet">Rule actions send alerts from your JSON rules. Other choices apply to all devices. Each destination receives one alert per matching event.</p><div class="destinations">"#);
+    html.push_str(r#"<p class="quiet">Select Rule actions to send alerts from individual rules. Other choices apply to all devices. Each destination receives one alert per matching event.</p><div class="destinations">"#);
     for channel in [Channel::Slack, Channel::Script] {
         destination(html, data, csrf, channel);
     }

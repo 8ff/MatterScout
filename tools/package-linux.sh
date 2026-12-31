@@ -97,6 +97,7 @@ image=$(<"$tmp/image-id")
 run=(podman --remote=false run --rm --pull=never --network=none --http-proxy=false --cap-drop=all)
 "${run[@]}" "$image" check
 python3 -I "$src/tests/webui.py" podman "$image"
+python3 -I "$src/tests/migration.py" "$image"
 # The format string is interpreted by dpkg-query.
 # shellcheck disable=SC2016
 "${run[@]}" --entrypoint /usr/bin/dpkg-query "$image" -W '-f=${source:Package} ${source:Version}\n' |

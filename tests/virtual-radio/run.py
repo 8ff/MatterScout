@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+import runpy
 import signal
 import stat
 import subprocess
@@ -81,20 +82,20 @@ def wait_for(cid, what, probe, seconds=90):
     raise RuntimeError(f"Timed out waiting for {what}")
 
 
-def dashboard(cid, *, login=None, cookie=None):
+def dashboard(cid, *, form=None, cookie=None, path="/"):
     # Connect from inside the private network with the production Host header.
     headers = ["Host: 127.0.0.1:5580", "Connection: close"]
     body = b""
-    if login:
-        body = urlencode(login).encode()
+    if form:
+        body = urlencode(form).encode()
         headers.extend(["Origin: http://127.0.0.1:5580",
                         "Content-Type: application/x-www-form-urlencoded",
                         f"Content-Length: {len(body)}"])
     if cookie:
         headers.append(f"Cookie: {cookie}")
-    route = "POST /login" if login else "GET /"
+    route = ("POST " if form else "GET ") + path
     message = "\r\n".join([f"{route} HTTP/1.1", *headers, "", ""]).encode() + body
-    raw = inside(cid, "bash", "-ec", "exec 3<>/dev/tcp/10.0.2.100/5580; cat >&3; cat <&3",
+    raw = podman("exec", "-i", cid, "bash", "-ec", "exec 3<>/dev/tcp/10.0.2.100/5580; cat >&3; cat <&3",
                  data=message)
     result = io.BytesIO(raw)
     status = result.readline().split()
@@ -111,7 +112,7 @@ def sign_in(cid):
     code = re.search(rb"(?m)^    ([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})$", prompt)
     require(code, "Missing single-use sign-in code")
     fields = {"csrf": csrf[1], "code": code[1], "next": "/"}
-    status, headers, _ = dashboard(cid, login=fields)
+    status, headers, _ = dashboard(cid, form=fields, path="/login")
     cookie = headers.get("Set-Cookie", "")
     require(status == 303 and headers.get("Location") == "/" and "HttpOnly" in cookie
             and "SameSite=Strict" in cookie, "Dashboard sign-in failed")
@@ -138,8 +139,28 @@ def join_peer(cid):
     ot(cid, "meshdiag", "topology", "ip6-addrs", "children")
 
 
-def exercise(cid, state):
-    cookie = sign_in(cid)
+def save_backup(cid, cookie):
+    status, _, page = dashboard(cid, cookie=cookie, path="/settings")
+    token = re.search(rb'name="csrf" value="([0-9a-f]{32})"', page)
+    require(status == 200 and token, "Missing signed-in settings")
+    password = secrets.token_hex(24).encode()
+    form = dict(csrf=token[1], password=password, repeat=password)
+    status, meta, archive = dashboard(cid, cookie=cookie, path="/backup/export", form=form)
+    require(status == 200 and meta.get("Cache-Control") == "no-store"
+            and meta.get("Content-Type") == "application/octet-stream"
+            and int(meta["Content-Length"]) == len(archive)
+            and archive.startswith(b"-----BEGIN AGE ENCRYPTED FILE-----"),
+            "The dashboard did not deliver a complete encrypted backup")
+    return archive, password
+
+
+def exercise(cid, state, cookie=None):
+    if cookie:
+        status, _, page = wait_for(cid, "restored dashboard", lambda: dashboard(cid, cookie=cookie), 130)
+        require(status == 200 and b'id="login-code"' not in page and b'Devices' in page,
+                "The original session was not restored")
+    else:
+        cookie = sign_in(cid)
     require(not os.path.lexists(state / ".starting"), "First-start marker was not cleared")
     status = inside(cid, "bash", "-ec", f"exec {CLI} status 2>&1")
     require(b"leader" in status and b"offline" not in status.lower(),
@@ -164,7 +185,7 @@ def exercise(cid, state):
             "Expected a private owner-only controller identity")
     dataset = ot(cid, "dataset", "active", "-x")
     require(re.fullmatch(rb"[a-fA-F0-9]{2,508}", dataset), "Missing active Thread dataset")
-    return hashlib.sha256(dataset).digest(), hashlib.sha256(identity.read_bytes()).digest()
+    return (hashlib.sha256(dataset).digest(), hashlib.sha256(identity.read_bytes()).digest()), cookie
 
 
 def main():
@@ -201,10 +222,25 @@ def main():
         (state / ".starting").mkdir(mode=0o700)
         print("First boot with the installer's marker", flush=True)
         with boot(image["Id"], command, state) as cid:
-            before = exercise(cid, state)
-        print("Replacement container with the same state", flush=True)
-        with boot(image["Id"], command, state) as cid:
-            after = exercise(cid, state)
+            before, cookie = exercise(cid, state)
+            archive, password = save_backup(cid, cookie)
+
+        print("Reviewing and importing the encrypted download on a clean gateway", flush=True)
+        replacement = Path(root) / "replacement"
+        replacement.mkdir(mode=0o700)
+        browser_import = runpy.run_path(str(SOURCE.parent / "migration.py"))["browser_import"]
+        browser_import(image["Id"], replacement, archive, password)
+        restored = replacement / "state"
+        require((state / "access.json").read_bytes() == (restored / "access.json").read_bytes(),
+                "Access records changed during the move")
+        print("Verifying the original session and network on the replacement", flush=True)
+        with boot(image["Id"], command, restored) as cid:
+            after, _ = exercise(cid, restored, cookie)
+        require(before == after, "The migration changed the Thread dataset or identity")
+
+        print("Restarting with the restored state", flush=True)
+        with boot(image["Id"], command, restored) as cid:
+            after, _ = exercise(cid, restored)
         require(before == after, "Thread dataset or controller identity changed on restart")
 
         print("Checking refusal to replace a missing installation", flush=True)

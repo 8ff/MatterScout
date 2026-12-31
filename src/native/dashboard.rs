@@ -1,13 +1,16 @@
 //! Server-rendered, script-free HTML. All names, rooms and readings are
 //! untrusted display text. Only numeric paths in the inventory become controls.
 mod access;
-pub(super) use access::{invite_page, key_page, login};
+pub(super) use access::{browser_code, invite_page, key_page, login};
+pub(super) mod builder;
 mod details;
 mod report;
 pub(super) use report::support_report;
 mod events;
+pub(super) mod gateway;
 mod home;
 mod links;
+pub(super) mod migration;
 mod preferences;
 mod products;
 pub(super) use preferences::Theme;
@@ -459,7 +462,7 @@ fn radio_page(theme: Theme, status: crate::stack::Setup, waiting: bool) -> Strin
         ),
         Setup::Detected => (
             "Set up your gateway",
-            "The SLZB-07 is visible. To pair real accessories, install the gateway on this Linux host. If you already have a gateway, restore your saved network before installing.",
+            "The SLZB-07 is visible. To pair real accessories, install the gateway on this Linux host. Moving your home? Import your encrypted backup during gateway setup.",
         ),
     };
     let mut html = document(title, &[DEMO_STYLE], theme);
@@ -566,7 +569,7 @@ fn start(
             ("Thread mesh", &[MAP_STYLE, &layout])
         }
         Page::Rules => ("Rules", &[RULES_STYLE]),
-        Page::Settings => ("Settings", &[PREFERENCES, ACCESS_STYLE]),
+        Page::Settings => ("Settings", &[PREFERENCES, ACCESS_STYLE, migration::STYLE]),
         Page::Events | Page::DeviceEvents(_) => ("Events", &[EVENTS_STYLE]),
     };
     let mut html = if data.demo {

@@ -15,7 +15,7 @@ use async_signal::{Signal, Signals};
 use futures_lite::{StreamExt, future::block_on};
 use std::net::Ipv4Addr;
 
-fn listener(loopback: bool) -> Result<Async<TcpListener>> {
+pub(super) fn listener(loopback: bool) -> Result<Async<TcpListener>> {
     // Only a container with its own network needs an externally forwarded
     // socket. The TUN-independent waiting page always uses host loopback.
     let image = !loopback
@@ -34,7 +34,7 @@ fn listener(loopback: bool) -> Result<Async<TcpListener>> {
 
 // The container's initial process must explicitly handle termination signals.
 // Otherwise the kernel ignores Ctrl+C and the container engine has to kill it.
-async fn shutdown() -> Result<()> {
+pub(super) async fn shutdown() -> Result<()> {
     let mut signals = Signals::new([Signal::Int, Signal::Term, Signal::Hup])?;
     signals.next().await.transpose()?;
     Ok(())
@@ -71,7 +71,7 @@ pub(crate) fn waiting(loopback: bool) -> Result<()> {
     });
     println!("Waiting for gateway hardware. Open http://127.0.0.1:5580/ for details.");
     block_on(or(
-        serve_ui(&socket, async |stream| {
+        serve_pages(&socket, async |stream| {
             waiting_response(stream, status.get()).await
         }),
         async {
@@ -92,7 +92,7 @@ pub(crate) fn recovery() -> Result<()> {
     println!("Open http://127.0.0.1:5580/ for recovery guidance. Stop with Ctrl+C.");
     block_on(or(
         shutdown(),
-        serve_ui(&socket, async |stream| {
+        serve_pages(&socket, async |stream| {
             waiting_response(stream, Setup::Recovery).await
         }),
     ))
@@ -121,7 +121,7 @@ pub(crate) fn run() -> Result<()> {
     println!("Open MatterScout at http://127.0.0.1:5580/ · Stop with Ctrl+C.");
     block_on(or(
         shutdown(),
-        serve_ui(&socket, async |stream| server.demo_response(stream).await),
+        serve_pages(&socket, async |stream| server.demo_response(stream).await),
     ))
 }
 
@@ -335,6 +335,8 @@ async fn read_visit(
             path,
             "/demo/press"
                 | "/power"
+                | "/rules/compose"
+                | "/rules/draft"
                 | "/rules/json"
                 | "/rules/enable"
                 | "/rules/remove"
@@ -344,7 +346,7 @@ async fn read_visit(
         return Err(FORBIDDEN);
     }
     browser_post(req.headers)?;
-    let limit = if path == "/rules/json" {
+    let limit = if matches!(path, "/rules/json" | "/rules/draft") {
         MAX_RULE_FORM
     } else {
         MAX_FORM

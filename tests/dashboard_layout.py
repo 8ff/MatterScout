@@ -126,8 +126,16 @@ MEASURE = r"""() => {
         if ((Math.max(a,b) + .05) / (Math.min(a,b) + .05) < 7)
             problems.push("low contrast " + pair);
     }
+    for (const box of document.querySelectorAll(".backup-form label.ack")) {
+        if (!box.getClientRects().length) continue;
+        const mark = box.querySelector("input[type=checkbox]").getBoundingClientRect();
+        const label = box.querySelector("span")?.getBoundingClientRect();
+        if (mark.width > 32 || !label || label.width < box.clientWidth * .6 ||
+            label.right > box.getBoundingClientRect().right + 1)
+            problems.push("confirmation text clipped");
+    }
     for (const e of document.querySelectorAll(
-        "a,button,textarea,summary,input,h1,h2,h3,.status,.metric,article"
+        "a,button,textarea,summary,input,select,h1,h2,h3,.status,.metric,article"
     )) {
         const r = e.getBoundingClientRect();
         if (!r.width || !r.height || e.closest('.scroll,[role="region"]')) continue;
@@ -205,6 +213,8 @@ def main():
             "mesh-paused", "pair", "events", "device", "settings", "invite-created",
             "support-report", "support-partial", "setup-usb", "setup-ready",
             "waiting-usb", "waiting-access", "waiting-tun", "waiting-multiple", "recovery",
+            "install-sign-in", "install-choose", "install-import", "install-review", "install-finish",
+            "gateway-health", "gateway-nearby", "gateway-stop", "gateway-update", "choose-action", "review-rule",
             "demo", "demo-mesh", "demo-rules", "demo-device", "demo-settings"} <= samples.keys():
         parser.error("Generate the sample pages first. See TESTING.md.")
     if args.screenshots:
@@ -223,8 +233,23 @@ def main():
                 for name, html in samples.items():
                     page.set_content(html)
                     issues = page.evaluate(MEASURE)
-                    if page.locator("script, [onclick], select, iframe, link[rel=stylesheet]").count():
+                    if page.locator("script, [onclick], [onchange], [oninput], iframe, link[rel=stylesheet]").count():
                         issues.append("unexpected markup")
+                    if page.locator('select:not(.rule-choice select)').count():
+                        issues.append("unexpected form selector")
+                    if name == "pair" and page.locator('input[name="code"][type="password"]').count() != 1:
+                        issues.append("unmasked pairing field")
+                    if name == "install-choose":
+                        for option in ("Start a new gateway", "Import backup"):
+                            page.get_by_text(option, exact=True).click()
+                            issues.extend(page.evaluate(MEASURE))
+                            if page.locator(".setup-choice[open]").count() != 1:
+                                issues.append("invalid setup selection")
+                    if name == "install-review" and (
+                        page.locator('form[action="/setup/restore"] input[name=confirm][required]').count() != 1
+                        or page.locator('form[action="/setup/cancel"]').count() != 1
+                    ):
+                        issues.append("missing backup confirmation or cancel option")
                     if name in {"device", "remote", "climate", "paired-only", "on-demand"} and (
                         page.locator('form[action="/device/report"][method="post"] button:visible').count() != 1
                     ):
@@ -274,13 +299,14 @@ def main():
                             page.screenshot(path=args.screenshots / f"{name}-folded-{width}-{theme}.png", full_page=True)
                         page.evaluate("""() => {
                             for (const el of document.querySelectorAll(
-                              '.rule-code,.new-rule,.rule-reference,.rule-samples,.rule-devices details:first-child')) {
+                              '.rule-code,.new-rule,.advanced-rule,.rule-reference,.rule-samples,.rule-devices details:first-child')) {
                                 el.open = true;
                             }
                         }""")
                         issues.extend(page.evaluate(MEASURE))
                         if (page.locator(".rule.saved textarea:visible").count() != total
-                                or page.locator(".rule.saved input[name=catalog]").count() != total
+                                or page.locator(".rule.saved .json-form input[name=catalog]").count() != total
+                                or page.locator(".new-rule .rule-choice select[name=event]:visible").count() != 1
                                 or page.get_by_role("button", name="Check syntax", exact=True).count() != total + 1):
                             issues.append("missing JSON editor, catalog version or syntax check")
                         if name == "closet-rules":

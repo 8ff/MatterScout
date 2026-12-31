@@ -3,6 +3,8 @@
 mod access;
 mod agent;
 pub(crate) mod demo;
+pub(super) mod gateway;
+pub(crate) mod migration;
 mod photo;
 
 use std::{
@@ -16,7 +18,7 @@ use anyhow::{Context, Result};
 use async_io::{Async, Timer};
 use futures_lite::{
     future::{or, yield_now},
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
 };
 
 use super::{
@@ -170,7 +172,19 @@ pub(super) async fn serve(
     // No detached tasks, unbounded streams or keep-alive connections.
     or(
         server.mesh.process(capture),
-        serve_ui(&listener, async |stream| server.handle(stream).await),
+        serve_ui(&listener, async |stream| {
+            let mut pending = None;
+            let reply = server.request(stream, &mut pending).await;
+            if let Some(proof) = pending {
+                // No yield between taking the export result and reserving the
+                // delivery slot. A second request cannot stop a partial export.
+                server.busy.set(true);
+                let _slot = Slot(&server.busy);
+                proof.send(stream, reply, &server.gate).await;
+            } else {
+                write_reply(stream, reply, IO_LIMIT).await;
+            }
+        }),
     )
     .await
 }
@@ -209,9 +223,32 @@ async fn deadline<T>(duration: Duration, task: impl Future<Output = T>) -> Optio
     .await
 }
 
-async fn serve_ui(
+async fn write_reply(
+    stream: &mut (impl AsyncWrite + Unpin),
+    reply: String,
+    timeout: Duration,
+) -> bool {
+    let reply = Zeroizing::new(reply);
+    matches!(
+        deadline(timeout, stream.write_all(reply.as_bytes())).await,
+        Some(Ok(()))
+    )
+}
+
+async fn serve_pages(
     listener: &Async<TcpListener>,
     handle: impl AsyncFn(&mut Async<TcpStream>) -> String,
+) -> Result<()> {
+    serve_ui(listener, async |stream| {
+        let reply = handle(stream).await;
+        write_reply(stream, reply, IO_LIMIT).await;
+    })
+    .await
+}
+
+async fn serve_ui(
+    listener: &Async<TcpListener>,
+    handle: impl AsyncFn(&mut Async<TcpStream>),
 ) -> Result<()> {
     let pair = || or(worker(listener, &handle), worker(listener, &handle));
     or(pair(), pair()).await
@@ -219,7 +256,7 @@ async fn serve_ui(
 
 async fn worker(
     listener: &Async<TcpListener>,
-    handle: &impl AsyncFn(&mut Async<TcpStream>) -> String,
+    handle: &impl AsyncFn(&mut Async<TcpStream>),
 ) -> Result<()> {
     loop {
         let mut stream = match listener.accept().await {
@@ -237,9 +274,8 @@ async fn worker(
             }
             Err(e) => return Err(e.into()),
         };
-        let response = Zeroizing::new(handle(&mut stream).await);
         // Never retry a command or stop serving if a browser disconnects.
-        let _ = deadline(IO_LIMIT, stream.write_all(response.as_bytes())).await;
+        handle(&mut stream).await;
         yield_now().await;
     }
 }
@@ -250,7 +286,16 @@ where
     V: Fn() -> Snapshot,
     P: AsyncFn(u64, u16, bool) -> Result<()>,
 {
+    #[cfg(test)]
     async fn handle(&self, reader: &mut (impl AsyncRead + Unpin)) -> String {
+        self.request(reader, &mut None).await
+    }
+
+    async fn request(
+        &self,
+        reader: &mut (impl AsyncRead + Unpin),
+        pending: &mut Option<migration::Delivery>,
+    ) -> String {
         let mut theme = Theme::default();
         let incoming = deadline(
             IO_LIMIT,
@@ -259,6 +304,21 @@ where
         .await;
         let response =
             |status, extra: &str, html: &str| themed_response(status, extra, html, theme);
+        // Do not accept another UI or HTTP agent command between the last
+        // snapshot comparison and the service manager stopping this process.
+        // If the host job fails, allow the owner back in after the stop timeout.
+        if self
+            .gate
+            .moving
+            .get()
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(120))
+        {
+            return response(
+                "503 Service Unavailable",
+                "Retry-After: 120\r\n",
+                "<p>Gateway shutdown in progress.</p>",
+            );
+        }
         let (request, access) = match incoming {
             Some(Ok(Incoming::Ui(request, view))) => (request, view),
             Some(Ok(Incoming::Reply(reply))) => return reply,
@@ -266,10 +326,60 @@ where
                 return agent::claim(self.gate.store.clone(), hash).await;
             }
             Some(Ok(Incoming::Mcp(post))) => return super::mcp::http(*post).await,
+            Some(Ok(Incoming::Gateway(operation, owner))) => {
+                let view = (self.view)();
+                if view.preview || view.demo {
+                    return response(FORBIDDEN, "", "");
+                }
+                if view.pairing.running()
+                    || self.uploading.get()
+                    || self.reading.get()
+                    || self.busy.replace(true)
+                {
+                    return response(
+                        "409 Conflict",
+                        "",
+                        &dashboard::gateway::render(
+                            theme,
+                            &self.token,
+                            dashboard::gateway::ResultPage::Problem(
+                                "Wait for the current operation to finish, then try again.",
+                            ),
+                        ),
+                    );
+                }
+                let _slot = Slot(&self.busy);
+                return operation
+                    .execute(&self.gate, owner, &self.token, theme)
+                    .await;
+            }
+            Some(Ok(Incoming::Export(export))) => {
+                let view = (self.view)();
+                if view.preview || view.demo {
+                    return response(FORBIDDEN, "", "");
+                }
+                if view.pairing.running()
+                    || self.uploading.get()
+                    || self.reading.get()
+                    || self.busy.replace(true)
+                {
+                    return migration::export_error(
+                        theme,
+                        "Wait for the current operation to finish, then try again.",
+                    );
+                }
+                let _slot = Slot(&self.busy);
+                self.gate.saved.set(None);
+                return export.download(&self.gate, theme, pending).await;
+            }
             Some(Ok(Incoming::Change(change))) => {
                 if matches!(
                     change,
-                    access::Change::Create { .. } | access::Change::Revoke { .. }
+                    access::Change::Create { .. }
+                        | access::Change::Revoke { .. }
+                        | access::Change::ExistingKey { .. }
+                        | access::Change::BrowserCode(_)
+                        | access::Change::LogoutAll(_)
                 ) && (self.view)().preview
                 {
                     return response(FORBIDDEN, "", "");
@@ -445,6 +555,49 @@ where
                     ),
                 )
             }
+            Request::Action(Action::Compose(form)) => {
+                let view = snapshot();
+                if view.preview {
+                    return response(FORBIDDEN, "", "");
+                }
+                let directory = super::authoring::Directory::new(&view.cards);
+                let Some(editor) =
+                    dashboard::builder::Editor::new(&view, &directory, &form, &self.token)
+                else {
+                    return redirect("/rules?result=draft-changed");
+                };
+                let Some(values) = &form.effects else {
+                    return response("200 OK", "", &editor.actions(None));
+                };
+                let retry = |problem: &str| {
+                    response(
+                        "422 Unprocessable Content",
+                        "",
+                        &editor.actions(Some(problem)),
+                    )
+                };
+                let text = match editor.draft(values) {
+                    Ok(text) => text,
+                    Err(error) => return retry(&error.to_string()),
+                };
+                let change =
+                    match directory.json_change(&text, form.key.clone(), Some(&form.catalog)) {
+                        Ok(change) => change,
+                        Err(error) => return retry(&error.to_string()),
+                    };
+                let explanation = directory.preview(&change, &view.rules);
+                match Box::pin((self.manage)(Action::Validate(change))).await {
+                    Outcome::Done => match explanation {
+                        Some((summary, warnings)) => {
+                            response("200 OK", "", &editor.preview(&text, &summary, &warnings))
+                        }
+                        None => retry("Could not describe the proposed rule."),
+                    },
+                    Outcome::Busy => retry("The gateway is busy. Try again in a moment."),
+                    Outcome::RuleIssue(problem) => retry(&problem),
+                    _ => retry("Could not check the rule. Reopen Rules and try again."),
+                }
+            }
             Request::Action(Action::Json {
                 key,
                 text,
@@ -572,6 +725,7 @@ where
                     | Action::Theme(_)
                     | Action::Report(_)
                     | Action::Settings(_)
+                    | Action::Compose(_)
                     | Action::Json { .. }
                     | Action::Validate(_) => unreachable!(),
                     Action::Rename { node, .. } | Action::Read(node) | Action::Refresh(node) => {
@@ -707,6 +861,8 @@ enum Incoming {
     Change(access::Change),
     Claim(super::auth::Digest),
     Mcp(Box<agent::Post>),
+    Export(migration::Export),
+    Gateway(gateway::Operation, super::auth::Digest),
     Reply(String),
 }
 
@@ -882,9 +1038,13 @@ async fn read_themed(
             Some("POST"),
             Some(
                 path @ ("/power" | "/device" | "/device/report" | "/pair" | "/pair/photo"
-                | "/rules/json" | "/rules/enable" | "/rules/remove" | "/read" | "/refresh"
-                | "/settings/theme" | "/settings/slack" | "/settings/script" | "/login"
-                | "/auth/logout" | "/auth/create" | "/auth/invite" | "/auth/revoke"),
+                | "/rules/compose" | "/rules/draft" | "/rules/json" | "/rules/enable"
+                | "/rules/remove" | "/read" | "/refresh" | "/settings/theme"
+                | "/settings/slack" | "/settings/script" | "/login" | "/auth/logout"
+                | "/auth/create" | "/auth/invite" | "/auth/revoke" | "/auth/browser"
+                | "/auth/logout-all" | "/auth/add-key" | "/backup/export" | "/pair/scan"
+                | "/gateway/status" | "/gateway/check" | "/gateway/install"
+                | "/gateway/stop"),
             ),
         ) => path.to_owned(),
         _ => return Err(BAD),
@@ -905,7 +1065,7 @@ async fn read_themed(
         return Ok(Incoming::Ui(Request::Upload(upload), browser.view));
     }
     let form_limit = match path.as_str() {
-        "/rules/json" => MAX_RULE_FORM,
+        "/rules/json" | "/rules/draft" => MAX_RULE_FORM,
         "/device" => MAX_DEVICE_FORM, // 64 button labels with percent-encoded UTF-8
         _ => MAX_FORM,
     };
@@ -927,6 +1087,13 @@ async fn read_themed(
     };
     if path.starts_with("/auth/") {
         return browser.change(&path, body, token).map(Incoming::Change);
+    }
+    if path == "/backup/export" {
+        return migration::Export::parse(body, token, browser.session).map(Incoming::Export);
+    }
+    if path == "/pair/scan" || path.starts_with("/gateway/") {
+        let operation = gateway::Operation::parse(&path, body, token)?;
+        return Ok(Incoming::Gateway(operation, browser.session));
     }
     let request = match forms::parse(&path, body, token)? {
         Action::Power(id, ep, state) => Request::Power(id, ep, state),
@@ -1038,6 +1205,9 @@ fn page(path: &str) -> Parsed<Request> {
         )),
         (Page::Rules, "result=removed") => Some(Notice::Confirmed(
             "Rule removed. It will no longer respond to events.",
+        )),
+        (Page::Rules, "result=draft-changed") => Some(Notice::Warning(
+            "The devices, channels or rule changed. Nothing was saved. Check the current choices and try again.",
         )),
         (Page::Rules, "result=conflict") => Some(Notice::Warning(
             "Could not confirm this change. Check the current rules for a duplicate or recent edit, then verify the devices before retrying.",
@@ -1479,7 +1649,8 @@ mod tests {
             };
             let page = server.handle(&mut get("/pair")).await;
             assert!(!page.contains("Refresh:"));
-            assert!(page.contains(r#"type="text" autocomplete="off""#));
+            assert!(page.contains(r#"name="code" type="password" autocomplete="off""#));
+            assert!(page.contains(r#"method="post" action="/pair/scan""#));
             assert!(page.contains(r#"method="post" action="/pair""#));
             assert!(!page.contains("<script"));
             let query = server.handle(&mut get("/pair?code=MT:TEST-ONLY.0")).await;
@@ -1806,7 +1977,7 @@ mod tests {
         assert!(page.contains(r#"action="/rules/json""#));
         assert!(page.contains(r#"name="check" value="true""#));
         assert!(page.contains("Check syntax"));
-        assert!(!page.contains("Refresh:") && !page.contains("<select"));
+        assert!(!page.contains("Refresh:") && !page.contains("onchange="));
     }
 
     #[test]

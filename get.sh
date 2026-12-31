@@ -8,10 +8,21 @@ install_matterscout() (
     unset CDPATH
     fail() { printf 'MatterScout: %s\n' "$1" >&2; exit 1; }
     current=
+    requested=
+    check_only=false
     stopped=false
     if [ "$#" = 2 ] && [ "$1" = --gateway ] && [ "$2" = --no-start ]; then
         stopped=true
         set -- --gateway
+    elif [ "$#" = 3 ] && [ "$1" = --install-release ]; then
+        current=$2
+        requested=$3
+        [ -n "$current" ] && [ -n "$requested" ] || fail 'Missing release version.'
+        shift 3
+    elif [ "$#" = 2 ] && [ "$1" = --check-from ]; then
+        current=$2
+        check_only=true
+        shift 2
     elif [ "$#" = 2 ] && [ "$1" = --update-from ]; then
         # Private handoff from the installed executable, which embeds this
         # script. Updating never downloads another script from main.
@@ -109,12 +120,26 @@ install_matterscout() (
     ' SHA256SUMS) || fail 'Expected one matching Linux download in SHA256SUMS.'
     digest=${line% *}
     version=${line#* }
+    if [ -n "$requested" ] && [ "$version" != "$requested" ]; then
+        fail 'The release changed. Check again before installing.'
+    fi
+    if "$check_only"; then
+        if [ "$digest" = older ] || [ "$version" = "$current" ]; then
+            printf 'current\n'
+        else
+            printf 'available %s\n' "$version"
+        fi
+        exit 0
+    fi
     if [ "$digest" = older ]; then
         printf 'Keeping MatterScout %s. The latest release is older.\n' "$installed_version"
         exit 0
     fi
     if [ "$version" = 0.1.0 ]; then
         fail 'The dashboard needs v0.1.1 or later. Please retry after the release is available.'
+    fi
+    if [ "$extension" = run ] && [ "$version" = 0.1.1 ]; then
+        fail 'Browser setup needs v0.1.2 or later. Retry when the new gateway release is available.'
     fi
     if [ "$version" = "$current" ]; then
         printf 'MatterScout %s is up to date.\n' "$current"

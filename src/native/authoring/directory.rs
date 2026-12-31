@@ -108,6 +108,52 @@ struct Named {
     then: Then,
 }
 
+impl When {
+    fn summary(&self) -> String {
+        use Event::*;
+        let device = &self.device;
+        match self.event {
+            SinglePress | DoublePress => {
+                let button = self.button.as_deref().unwrap_or("button");
+                let count = if self.event == SinglePress {
+                    "once"
+                } else {
+                    "twice"
+                };
+                format!("Press {button} {count} on {device}")
+            }
+            Opened => format!("{device} opens"),
+            Closed => format!("{device} closes"),
+            MotionDetected => format!("{device} detects motion"),
+            MotionCleared => format!("{device} stops detecting motion"),
+            TurnedOn => format!("{device} turns on"),
+            TurnedOff => format!("{device} turns off"),
+            BecameTrue => format!("{device} changes to true"),
+            BecameFalse => format!("{device} changes to false"),
+        }
+    }
+}
+
+/// The guided editor uses the same event names and permissions as named JSON.
+pub struct EventChoice<'a> {
+    pub trigger: Trigger,
+    when: &'a When,
+}
+
+impl EventChoice<'_> {
+    pub fn label(&self) -> String {
+        self.when.summary()
+    }
+
+    pub fn allows(&self, verb: &str) -> bool {
+        self.when.event.actions().contains(&verb)
+    }
+
+    pub fn value(&self) -> Value {
+        json!(self.when)
+    }
+}
+
 impl Named {
     fn formatted(&self) -> String {
         fn clause(value: &impl Serialize) -> String {
@@ -131,27 +177,7 @@ impl Named {
     }
 
     fn summary(&self) -> String {
-        use Event::*;
-        let device = &self.when.device;
-        let trigger = match self.when.event {
-            SinglePress | DoublePress => {
-                let button = self.when.button.as_deref().unwrap_or("button");
-                let count = if self.when.event == SinglePress {
-                    "once"
-                } else {
-                    "twice"
-                };
-                format!("Press {button} {count} on {device}")
-            }
-            Opened => format!("{device} opens"),
-            Closed => format!("{device} closes"),
-            MotionDetected => format!("{device} detects motion"),
-            MotionCleared => format!("{device} stops detecting motion"),
-            TurnedOn => format!("{device} turns on"),
-            TurnedOff => format!("{device} turns off"),
-            BecameTrue => format!("{device} changes to true"),
-            BecameFalse => format!("{device} changes to false"),
-        };
+        let trigger = self.when.summary();
         let mut actions = Vec::new();
         if let Some(target) = &self.then.turn_on {
             actions.push(format!("Turn on {target}"));
@@ -427,6 +453,22 @@ impl Directory {
 
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    // Positions are valid only for this exact catalog version. Both iterators
+    // follow the stable ordering that goes into the catalog hash.
+    pub fn event_choices(&self) -> impl Iterator<Item = EventChoice<'_>> {
+        self.devices
+            .values()
+            .flat_map(|d| &d.inputs)
+            .map(|(when, trigger)| EventChoice {
+                when,
+                trigger: *trigger,
+            })
+    }
+
+    pub fn power_outputs(&self) -> impl Iterator<Item = &(String, Target)> {
+        self.devices.values().flat_map(|d| &d.outputs)
     }
 
     pub fn events(&self, node: u64) -> Vec<Value> {

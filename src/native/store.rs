@@ -464,7 +464,7 @@ pub(crate) fn validate_bindings(changes: &[crate::rules::Rule]) -> Result<()> {
     validate_bindings_at(Path::new("state/native"), changes)
 }
 
-fn validate_bindings_at(dir: &Path, changes: &[crate::rules::Rule]) -> Result<()> {
+pub(super) fn validate_bindings_at(dir: &Path, changes: &[crate::rules::Rule]) -> Result<()> {
     for &rule in changes {
         for (path, requirement, role) in bindings(rule) {
             ensure!(

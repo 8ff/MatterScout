@@ -17,6 +17,7 @@
 !src/native/mesh/*.rs
 !src/native/reports/tests/*.rs
 !src/native/settings/*.rs
+!src/native/transfer/*.rs
 !src/native/web/*.rs
 !src/native/web/tests/*.rs
 !src/native/LICENSE-rs-matter
