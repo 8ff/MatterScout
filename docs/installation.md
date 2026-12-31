@@ -6,7 +6,9 @@ The managed gateway runs MatterScout and OpenThread Border Router (OTBR) in a ro
 
 ## Quick install
 
-Use **64-bit Linux** with a systemd user session, a [prepared SLZB-07 radio](#prepare-the-usb-radio) and port 5580 free. Pairing also requires Bluetooth LE. Debian 13 is the reference host.
+Use **64-bit Linux** with a systemd user session, a [prepared SLZB-07 radio](#prepare-the-usb-radio) and port 5580 free. Debian 13 is the reference host.
+
+The SLZB-07 handles Thread traffic. To pair new devices, use the gateway’s built-in Bluetooth LE or connect a separate USB Bluetooth LE adapter supported by Linux.
 
 | Hardware | Operating system | Release |
 | --- | --- | --- |
@@ -160,7 +162,9 @@ podman info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}'
 busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered
 ```
 
-Expected results are `true crun`, `TUN available` and `b true`. BlueZ provides Bluetooth LE on `hci0` to send Thread credentials to a new device during pairing. The USB radio handles Thread traffic afterward.
+Expected results are `true crun`, `TUN available` and `b true`. The last check confirms that the Bluetooth adapter `hci0` is powered on.
+
+MatterScout uses BlueZ to discover devices and send them the Thread network credentials during pairing. If the host has multiple Bluetooth adapters, MatterScout uses only `hci0`. Paired devices keep working over Thread with Bluetooth turned off.
 
 Only the dashboard and authenticated MCP endpoint are published on `127.0.0.1:5580`. The router API stays inside the container. See the [architecture diagram](architecture.md).
 

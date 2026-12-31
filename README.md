@@ -19,8 +19,8 @@ docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 
 ## Install a gateway
 
 - **Host** — x86-64 or ARM64 Linux with a systemd user session and rootless Podman. [Raspberry Pi and ROCK Pi S setup](docs/installation.md#quick-install)
-- **Radio** — [SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model with [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio)
-- **Pairing** — Bluetooth LE on the host
+- **Thread radio** — [SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model with [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio)
+- **Pairing** — Use the host’s built-in Bluetooth LE or a separate USB Bluetooth LE adapter supported by Linux.
 
 [Moving an existing gateway?](docs/operations.md#move-to-another-linux-host) Export a backup and stop the old gateway before moving the radio.
 

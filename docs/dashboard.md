@@ -89,7 +89,7 @@ To pair from a terminal, run `~/.local/bin/matterscout pair --hidden` on the man
 
 ### If pairing stops
 
-- **No nearby device** — Check Bluetooth in [Gateway health](#check-gateway-health). Wake the accessory, move it closer and reopen its pairing window.
+- **No nearby device** — Check [Gateway health](#check-gateway-health). If Bluetooth is unavailable, [check the host’s `hci0` adapter](installation.md#prepare-the-host). Otherwise, wake the accessory, move it closer and reopen its pairing window.
 - **Verification failed** — Check the setup code, the gateway’s clock and the [device requirements](#supported-devices).
 - **Setup needs attention** — Check **Devices** before pairing again. **Pending** means the gateway reserved a node number. If setup was interrupted, allow at least 4 minutes and 5 seconds from the reservation, then wake the accessory and choose **Details → Retry discovery**.
 

@@ -143,7 +143,7 @@ For a **native installation**, stop both controller and router and disable any n
 | Incomplete saved state | Preserve the files, review the service log and [check your backup](#check-a-packaged-backup-offline). Deleting state can lose your identity or network. |
 | Backup refused | Check permissions and free space. Remove unrelated files from the backup set only after identifying and protecting them. The archive limit is 8 MiB before encryption, 1,024 entries and 12 MiB for uploads. |
 | Device verification failed | Check `date -u`, the setup code and the [trust snapshot](../src/native/trust/README.md). |
-| Pairing stalled | Use **Add device → Scan nearby devices**. Check BlueZ, `hci0` and [pairing status](dashboard.md#if-pairing-stops). |
+| Pairing stalled | Use **Add device → Scan nearby devices**. Check [Bluetooth on `hci0`](installation.md#prepare-the-host) and [pairing status](dashboard.md#if-pairing-stops). |
 | Waiting for reports | Check **Devices** and **Events**. Registrations can outlast a connection. After a power cycle, let the device rejoin before requesting a fresh reading. |
 
 Three consecutive failed health checks at 20-second intervals stop the controller. The user service can restart it. Exit status 78 suspends automatic retries until you resolve the saved-state or setup problem.
