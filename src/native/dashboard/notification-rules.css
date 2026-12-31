@@ -1,0 +1,9 @@
+/* Delivery is configured separately from the rule's power action. */
+.rule-step.notify .icon{color:var(--climate);background:var(--climate-tint)}
+.rule-flow .delivery-warning{grid-column:1/-1}
+.rule-copy .delivery-warning{margin-top:.4rem}
+.delivery-warning{color:var(--warn)}
+.delivery-warning a{color:inherit;text-decoration:underline}
+.rule-channels{display:flex;align-items:center;gap:.5rem 1.1rem;flex-wrap:wrap}
+.rule-channels span{color:var(--muted);font-weight:600}
+.rule-channels .available{color:var(--ok)}

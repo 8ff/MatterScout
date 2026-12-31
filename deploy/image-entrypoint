@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+cd /work
+if [ "$#" = 1 ] && [ "$1" = container-start ]; then
+    # Refuse an incomplete restore before the router can modify the dataset.
+    /usr/local/bin/matterscout container-prepare || exit 78
+    exec /init /usr/local/bin/matterscout container-start
+fi
+exec /usr/local/bin/matterscout "$@"

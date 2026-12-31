@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.der binary
+*.bin binary
+*.png binary
+*.jpg binary
+*.svg text
+Cargo.lock linguist-generated=true
+deploy/notices/* -whitespace

@@ -1,0 +1,35 @@
+<svg class="horizon" aria-hidden="true" focusable="false" viewBox="0 0 400 112" width="400" height="112" fill="none">
+  <defs>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="var(--sun-top)"/><stop offset=".44" stop-color="var(--sun-mid)"/><stop offset=".72" stop-color="var(--sun-low)"/><stop offset="1" stop-color="var(--sun-edge)"/>
+    </linearGradient>
+    <linearGradient id="wire">
+      <stop stop-color="var(--neon-1)" stop-opacity="0"/><stop offset=".24" stop-color="var(--neon-1)"/>
+      <stop offset=".42" stop-color="var(--neon-2)"/><stop offset=".58" stop-color="var(--neon-3)"/>
+      <stop offset=".77" stop-color="var(--neon-4)"/><stop offset="1" stop-color="var(--neon-5)"/>
+    </linearGradient>
+    <radialGradient id="dusk-halo">
+      <stop stop-color="var(--sky)" stop-opacity=".8"/><stop offset=".36" stop-color="var(--sky-mid)" stop-opacity=".34"/>
+      <stop offset=".76" stop-color="var(--sky-edge)" stop-opacity=".13"/><stop offset="1" stop-color="var(--sky-edge)" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sky-light" filterUnits="userSpaceOnUse" x="0" y="0" width="400" height="112" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.6"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="stripes">
+      <path d="M180 7h74v29h-74zM180 38h74v5h-74zM180 46h74v5h-74zM180 55h74v4h-74zM180 64h74v3h-74z"/>
+    </clipPath>
+  </defs>
+  <ellipse cx="217" cy="51" rx="179" ry="101" fill="url(#dusk-halo)"/>
+  <g filter="url(#sky-light)">
+    <circle cx="217" cy="48" r="34" fill="url(#dusk)" clip-path="url(#stripes)"/>
+  </g>
+  <path d="M0 81h56V67h22V52h14v13h13V42h11v-6h8v29h22V54h8V42h10v24h14v-8h9v14h18v6h27V67h14V54h13v11h12V42h11v-7h6v22h14V25h5v-6h6v6h5v43h17V51h22v13h8V33h14v31h21v18H0Z" fill="var(--city-far)"/>
+  <path d="M0 81h46V73h13v-8h14v11h33V55h13v17h10V29h6v-7h5v7h5v41h13V53h12v20h15V63h7v13h19v4h14v-3h16V64h11v6h9V51h9V29h6v-9h4v9h6v42h28V45h12v28h8V60h18V40h7v-6h11v38h20"
+    stroke="url(#wire)" stroke-width="1.6" fill="var(--city-near)" stroke-linejoin="round" filter="url(#sky-light)"/>
+  <path d="M137 22V12m141 8V8m96 26V22" stroke="url(#wire)"/>
+  <path d="M110 61h5m-5 5h5m17-28h3m-3 5h3m-3 5h3m26 11h5m-5 5h5m107-29h3m-3 5h3m-3 5h3m13 13h4m29-6h6m-6 5h6m38-14h5m-5 6h5m-5 6h5"
+    stroke="url(#wire)" stroke-width="2"/>
+  <path d="M0 81h400M10 86h390M16 94h384M20 105h380M119 81 10 112m142-31-84 31m111-31-57 31m79-31-29 31m49-31v31m20-31 29 31m-7-31 57 31m-30-31 84 31m-51-31 109 31"
+    stroke="url(#wire)" stroke-opacity=".8" filter="url(#sky-light)"/>
+</svg>

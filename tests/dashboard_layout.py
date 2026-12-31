@@ -1,0 +1,305 @@
+"""Render only the fictional dashboard samples. See TESTING.md for setup."""
+
+import argparse
+import json
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+
+SAMPLES = Path(__file__).resolve().parents[1] / "target/dashboard-samples"
+WIDTHS = (320, 360, 375, 390, 414, 480, 544, 672, 768, 832, 900, 912, 1024,
+          1041, 1120, 1169, 1233, 1280, 1440, 1920)
+
+# Page scripts stay disabled. The test driver measures the rendered boxes.
+# Radio tables and other intentionally scrollable regions can be wider.
+MEASURE = r"""() => {
+    const problems = [];
+    const scheme = document.documentElement.dataset.theme === "solarized" ? "light" : "dark";
+    if (getComputedStyle(document.documentElement).colorScheme !== scheme ||
+        document.querySelector('meta[name="color-scheme"]')?.content !== scheme)
+        problems.push("unexpected color scheme");
+    if (document.documentElement.scrollWidth > innerWidth + 1)
+        problems.push("page overflow");
+    for (const bar of document.querySelectorAll(".bar, nav[aria-label=Gateway]"))
+        if (bar.scrollWidth > bar.clientWidth + 3)
+            problems.push("navigation overflow");
+    const ids = new Set();
+    for (const e of document.querySelectorAll("[id]")) {
+        if (ids.has(e.id)) problems.push("duplicate id " + e.id);
+        ids.add(e.id);
+    }
+    for (const e of document.querySelectorAll('a[href^="#"]'))
+        if (e.hash && !ids.has(e.hash.slice(1))) problems.push("missing " + e.hash);
+    // A card can fit inside the viewport even if a wrapped timer covers its actions.
+    for (const card of document.querySelectorAll(".device")) {
+        const top = card.querySelector(".top").getBoundingClientRect();
+        const foot = card.querySelector(".foot").getBoundingClientRect();
+        for (const item of card.querySelectorAll(".metrics > *")) {
+            const r = item.getBoundingClientRect();
+            if (r.top < top.bottom || r.bottom > foot.top)
+                problems.push(item.className + " overlaps card header or footer");
+        }
+    }
+    // The map has one grid for the whole mesh. SVG paths must hit the
+    // centres of their own radios at both ends, including on wrapped rows.
+    const plot = document.querySelector(".mesh-plot .canvas");
+    if (plot) {
+        const stations = [...plot.querySelectorAll(".station")];
+        const center = e => {
+            const r = e.querySelector(".radio-icon").getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        };
+        const hubs = stations.map(center);
+        const labels = [...plot.querySelectorAll(".point-label,.bridge .quality,.bridge .rssi")]
+            .map(e => e.getBoundingClientRect());
+        const dots = [...plot.querySelectorAll(".radio-icon")].map(e => e.getBoundingClientRect());
+        const frame = plot.closest(".mesh-plot").getBoundingClientRect();
+        const boxes = [...labels, ...dots];
+        for (const [i, r] of boxes.entries()) {
+            if (r.left < frame.left || r.right > frame.right || r.top < frame.top || r.bottom > frame.bottom)
+                problems.push("radio cropped");
+            if (boxes.slice(i+1).some(b => r.left+1 < b.right && b.left+1 < r.right &&
+                    r.top+1 < b.bottom && b.top+1 < r.bottom))
+                problems.push("radio label or icon overlaps another");
+        }
+        const deviceLinks = [...plot.querySelectorAll('a[href^="/device/"]')].map(a => a.getAttribute("href"));
+        if (new Set(deviceLinks).size !== deviceLinks.length)
+            problems.push("duplicate mesh device");
+        const links = plot.querySelectorAll(".join,.spoke");
+        if (links.length !== document.querySelectorAll(".table-box tbody tr").length)
+            problems.push("mesh and radio table disagree");
+        const distance = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+        for (const link of links) {
+            const join = link.classList.contains("join");
+            const visible = [...link.querySelectorAll("path")].filter(p => p.getClientRects().length);
+            if (!join && !visible.length) continue; // CSS branches in the vertical tree.
+            if (visible.length !== 1) {
+                problems.push("missing or doubled router link");
+                continue;
+            }
+            const path = visible[0], length = path.getTotalLength(), matrix = path.getScreenCTM();
+            const pos = t => {
+                const p = path.getPointAtLength(t*length).matrixTransform(matrix);
+                return [p.x, p.y];
+            };
+            const start = join ? hubs[+link.getAttribute("class").match(/from-(\d+)/)[1]]
+                : hubs[stations.indexOf(link.closest(".station"))];
+            const end = join ? hubs[+link.getAttribute("class").match(/to-(\d+)/)[1]]
+                : center(link.closest(".child"));
+            if (distance(pos(0), start) > 2 || distance(pos(1), end) > 2)
+                problems.push("misaligned radio link");
+            for (let i = 1; i < 50; i++) {
+                const [x, y] = pos(i/50);
+                if (labels.some(r => x > r.left && x < r.right && y > r.top && y < r.bottom)) {
+                    problems.push("radio link crosses a label");
+                    break;
+                }
+            }
+        }
+    }
+    // Text sits on solid surfaces. Check actual computed colors and sizes,
+    // including small labels inherited from a device or a media query.
+    const luminance = color => {
+        const linear = color.match(/\d+/g).slice(0, 3).map(x => {
+            const c = Number(x) / 255;
+            return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+        });
+        return .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2];
+    };
+    const pairs = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+        const e = walker.currentNode.parentElement;
+        if (!walker.currentNode.textContent.trim() || !e.getClientRects().length ||
+            e.closest("svg, .sr, .skip")) continue;
+        const style = getComputedStyle(e);
+        if (parseFloat(style.fontSize) < 14)
+            problems.push(e.tagName + " text too small at " + style.fontSize);
+        let bg = style.backgroundColor;
+        for (let p = e.parentElement; p && bg === "rgba(0, 0, 0, 0)"; p = p.parentElement)
+            bg = getComputedStyle(p).backgroundColor;
+        const pair = style.color + " on " + bg;
+        if (pairs.has(pair)) continue;
+        pairs.add(pair);
+        const a = luminance(style.color), b = luminance(bg);
+        if ((Math.max(a,b) + .05) / (Math.min(a,b) + .05) < 7)
+            problems.push("low contrast " + pair);
+    }
+    for (const e of document.querySelectorAll(
+        "a,button,textarea,summary,input,h1,h2,h3,.status,.metric,article"
+    )) {
+        const r = e.getBoundingClientRect();
+        if (!r.width || !r.height || e.closest('.scroll,[role="region"]')) continue;
+        if (e.closest('details:not([open])') && !e.matches('summary')) continue;
+        const label = e.tagName + "." + e.className;
+        if (r.left < -1 || r.right > innerWidth + 1)
+            problems.push(label + " offscreen");
+        if (e.matches("button,textarea,input,summary,.status") && e.clientWidth &&
+            e.scrollWidth > e.clientWidth + 3) problems.push(label + " clipped");
+        if (e.matches("textarea") && e.scrollHeight > e.clientHeight + 4)
+            problems.push("default JSON clipped");
+    }
+    return problems;
+}"""
+
+
+def check_support_download(browser, samples):
+    """A support download must work locally under the dashboard CSP."""
+    page = browser.new_page(java_script_enabled=False, offline=True, accept_downloads=True)
+    policy = ("default-src 'none'; style-src 'nonce-fixture1'; "
+              "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+    requested = []
+
+    def serve_sample(route):
+        requested.append(route.request.url)
+        name = route.request.url.rsplit("/", 1)[-1]
+        html = samples[name].replace("<style>", '<style nonce="fixture1">', 1)
+        route.fulfill(body=html, content_type="text/html; charset=utf-8",
+                      headers={"Content-Security-Policy": policy})
+
+    page.route("**/*", serve_sample)
+    for name, partial in (("support-report", False), ("support-partial", True)):
+        url = f"http://fixture.invalid/{name}"
+        requested.clear()
+        # Firefox refuses navigation in offline mode before route.fulfill
+        # can serve the fixture. Intercept all requests and keep the
+        # download itself offline in every browser.
+        page.context.set_offline(False)
+        page.goto(url)
+        page.context.set_offline(True)
+        expected = page.locator(".report-page pre code").text_content()
+        report = json.loads(expected)
+        assert report["partial"] is partial
+        summary = page.locator(".report-page h3 + p").inner_text()
+        assert f'Vendor ID {report["vendor_id"]}' in summary
+        assert f'product ID {report["product_id"]}' in summary
+        assert page.locator(".report-features dt").all_text_contents() == [
+            "Used by MatterScout", "Also advertised"]
+        assert page.locator(".report-features dd").all_text_contents() == [
+            "On/off", "Level control"]
+        assert ("hardware_version" not in report) is partial
+        caption = "1 endpoint · 3 server clusters" if partial else "2 endpoints · 4 server clusters"
+        assert page.locator(".report-caption small").inner_text() == caption
+        assert page.locator(".report-page .notice").count() == int(partial)
+        with page.expect_download(timeout=5000) as download:
+            page.get_by_role("link", name="Download JSON").click()
+        file = download.value
+        assert file.suggested_filename == "matterscout-device-report.json"
+        assert file.path().read_bytes() == expected.encode("utf-8")
+        assert requested == [url], "download made an extra request"
+    page.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    engines = parser.add_mutually_exclusive_group()
+    engines.add_argument("--chromium", help="Optional path to an installed Chromium")
+    engines.add_argument("--browser", choices=("chromium", "firefox", "webkit"),
+                         default="chromium", help="Playwright engine (default: chromium)")
+    parser.add_argument("--widths", type=int, nargs="+", default=WIDTHS)
+    parser.add_argument("--screenshots", type=Path, help="Write full-page PNGs here")
+    args = parser.parse_args()
+    samples = {f.stem: f.read_text(encoding="utf-8") for f in sorted(SAMPLES.glob("*.html"))}
+    if not {"home", "rules", "mesh", "mesh-split", "mesh-many", "mesh-live",
+            "mesh-paused", "pair", "events", "device", "settings", "invite-created",
+            "support-report", "support-partial"} <= samples.keys():
+        parser.error("Generate the sample pages first. See TESTING.md.")
+    if args.screenshots:
+        args.screenshots.mkdir(parents=True, exist_ok=True)
+
+    failures = 0
+    with sync_playwright() as pw:
+        browser = getattr(pw, args.browser).launch(executable_path=args.chromium)
+        check_support_download(browser, samples)
+        for theme in ("light", "dark"):
+            page = browser.new_page(java_script_enabled=False, color_scheme=theme,
+                                    reduced_motion="reduce", offline=True)
+            page.route("**/*", lambda route: route.abort())
+            for width in args.widths:
+                page.set_viewport_size({"width": width, "height": 1100})
+                for name, html in samples.items():
+                    page.set_content(html)
+                    issues = page.evaluate(MEASURE)
+                    if page.locator("script, [onclick], select, iframe, link[rel=stylesheet]").count():
+                        issues.append("unexpected markup")
+                    if name in {"device", "remote", "climate", "paired-only", "on-demand"} and (
+                        page.locator('form[action="/device/report"][method="post"] button:visible').count() != 1
+                    ):
+                        issues.append("missing device support report")
+                    if name.startswith(("settings", "theme-")) and (
+                        page.locator('button.swatch').count() != 5
+                        or page.locator('button.swatch[aria-pressed="true"]').count() != 1
+                        or page.locator('form.configure input[type="checkbox"]').count() != 20
+                        or page.locator('input[name="webhook"]').input_value()
+                        or page.locator('#agents form[action="/auth/create"]').count() != 1
+                        or page.locator('#agents form[action="/auth/invite"]:visible').count() != 1
+                        or page.locator('#agents a[href="/agent"]').count() != 1
+                        or page.locator('#agent-invite').count()
+                        or page.locator('#agents form[action="/auth/logout"]').count() != 1
+                        or page.locator('#agents form[action="/auth/revoke"]').count() != (0 if name == "settings" else 3)
+                        or page.locator('#agent-key').count()
+                    ):
+                        issues.append("incomplete settings, webhook reflected or key visible")
+                    if name.startswith("sign-in") and (
+                        page.locator('form').count() != 1
+                        or page.locator('form[action="/login"][method="post"] #login-code').count() != 1
+                        or page.locator('#login-code').input_value()
+                        or page.locator('[role="alert"]').count() != int(name == "sign-in-retry")
+                    ):
+                        issues.append("incorrect sign-in form")
+                    if name == "invite-created" and (
+                        page.locator('textarea[readonly]').count() != 1
+                        or page.locator('#agent-invite').input_value() != "http://127.0.0.1:5580/agent#mgwi_" + "d" * 64
+                        or page.locator('a[href*="mgwi_"]').count()
+                        or page.locator('a[href="/settings#agents"]').count() != 1
+                    ):
+                        issues.append("missing one-time link, link in navigation or missing return link")
+                    if name == "agent-created" and (
+                        page.locator('textarea[readonly]').count() != 2
+                        or page.locator('#agent-url').input_value() != "http://127.0.0.1:5580/mcp"
+                        or page.locator('#agent-key').input_value() != "mgw_" + "f" * 64
+                        or page.locator('a[href="/settings#agents"]').count() != 1
+                    ):
+                        issues.append("missing server URL, example key or return link")
+                    if name in {"rules", "paused", "many-rules", "notification-rules", "closet-rules"}:
+                        total = 5 if name == "closet-rules" else 3
+                        if (page.locator(".rule.saved .rule-code > summary:visible").count() != total
+                                or page.locator("textarea:visible").count() != 0
+                                or page.locator(".rule.saved .rule-toggle button:visible").count() != total):
+                            issues.append("expected folded rule editors with visible toggles")
+                        if args.screenshots:
+                            page.screenshot(path=args.screenshots / f"{name}-folded-{width}-{theme}.png", full_page=True)
+                        page.evaluate("""() => {
+                            for (const el of document.querySelectorAll(
+                              '.rule-code,.new-rule,.rule-reference,.rule-samples,.rule-devices details:first-child')) {
+                                el.open = true;
+                            }
+                        }""")
+                        issues.extend(page.evaluate(MEASURE))
+                        if (page.locator(".rule.saved textarea:visible").count() != total
+                                or page.locator(".rule.saved input[name=catalog]").count() != total
+                                or page.get_by_role("button", name="Check syntax", exact=True).count() != total + 1):
+                            issues.append("missing JSON editor, catalog version or syntax check")
+                        if name == "closet-rules":
+                            body = page.locator(".rule.saved textarea").evaluate_all(
+                                "els => els.map(el => JSON.parse(el.value))")
+                            if ([e["when"]["event"] for e in body] !=
+                                    ["single_press", "single_press", "motion_detected", "opened", "closed"]
+                                    or body[0]["when"]["button"] != "ON" or body[1]["when"]["button"] != "OFF"
+                                    or body[2]["then"]["off_after_clear_seconds"] != 90):
+                                issues.append("incorrect closet JSON")
+                    if issues:
+                        print(theme, width, name, issues[:5], flush=True)
+                        failures += 1
+                    if args.screenshots:
+                        path = args.screenshots / f"{name}-{width}-{theme}.png"
+                        page.screenshot(path=path, full_page=True)
+            page.close()
+        browser.close()
+    print(f"Checked {2 * len(samples) * len(args.widths)} layouts, {failures} failed")
+    return int(failures > 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

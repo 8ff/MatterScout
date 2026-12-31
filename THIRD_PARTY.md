@@ -1,0 +1,55 @@
+# Third-party notices
+
+MatterScout is an independent project. Product and protocol names identify compatible hardware and software. The [project license](LICENSE) covers MatterScout's own work. Upstream components retain their respective terms.
+
+Paths below are relative to the source tree. In a built image, look under `/usr/local/share/doc/matterscout/` for the license, notices, Rust inventory and `runtime/` directory.
+
+## Code adapted from rs-matter
+
+The following files adapt code by Project CHIP Authors from [rs-matter 0.5.1](https://github.com/project-chip/rs-matter/tree/v0.5.1) under the [Apache License 2.0](src/native/LICENSE-rs-matter). Each file retains its attribution.
+
+| MatterScout file | Origin and changes |
+| --- | --- |
+| [accessory.rs](src/native/accessory.rs) | Commissioning test adapted into a controllable loopback accessory. |
+| [controller.rs](src/native/controller.rs) | Commissioning and reboot tests adapted for the controller and simulator. |
+| [commission.rs](src/native/commission.rs) | Onboarding flow adapted for the Bluetooth to Thread handoff and gateway trust checks. |
+| [btp_tests.rs](src/native/btp_tests.rs) | Frame exchange from the [Bluetooth transport tests](https://github.com/project-chip/rs-matter/blob/v0.5.1/rs-matter-transport/src/network/btp.rs) adapted for in-memory checks. |
+
+## Device attestation
+
+The [production trust inventory](src/native/trust/production-paa.json) identifies each public certificate by its source filename, key ID and digest. The [trust guide](src/native/trust/README.md) documents the pinned [Project CHIP mirror](https://github.com/project-chip/connectedhomeip/tree/8f6d27359df5de799ecdf4ff287028dd1c7a59af/credentials/production/paa-root-certs), CSA MainNet checks, exclusions and update procedure. The [Apache license](src/native/LICENSE-rs-matter) and [upstream notice](src/native/trust/NOTICE-connectedhomeip) accompany these certificates.
+
+## Rust dependencies
+
+[Cargo.lock](Cargo.lock) pins crate versions and source checksums. [The notice generator](tools/rust_notices.py) reads the Linux x86-64 dependency graph and verifies every registry archive against the lockfile before collecting package license files, nested notices and source credits. It identifies ordinary dependencies, additional build dependencies and other resolved packages separately.
+
+Use the release toolchain and Python 3.11 or newer. After fetching the crates, generation runs offline.
+
+```sh
+cargo fetch --locked --target x86_64-unknown-linux-gnu
+python3 tools/rust_notices.py target/notices/RUST-NOTICES.txt \
+  --rust-library --sources target/crate-sources.zip
+```
+
+- `RUST-NOTICES.txt` maps each package to shared license texts. Where a crate omits its workspace license file and offers Apache 2.0, the generator supplies that option. It preserves the QR generator's embedded MIT notice. For `void` 1.0.2 it pairs the declared author with the MIT terms.
+- `COPYRIGHT-library.html` comes from the builder's Rust standard library documentation. Install the matching `rust-docs` component if this file is missing.
+- `crate-sources.zip` contains the exact published crate archives and checksums. Distribute the matching MatterScout source, lockfile and build instructions alongside a binary release. Review the generated notices and any changed dependencies before distribution.
+
+## Container runtime
+
+The [Containerfile](Containerfile) pins the Linux amd64 OpenThread Border Router image by digest. Its [upstream build](https://github.com/openthread/ot-br-posix/blob/7c7c3bb2eba104c0bad46e4aa0522f286504de28/etc/docker/border-router/Dockerfile) identifies the components below. The application installer obtains the base image separately. The [runtime notices](deploy/notices/) retain a single copy of each identical upstream text.
+
+| Component and source revision | Included texts |
+| --- | --- |
+| [OTBR 7c7c3bb](https://github.com/openthread/ot-br-posix/tree/7c7c3bb2eba104c0bad46e4aa0522f286504de28) | [License](deploy/notices/LICENSE.ot-br-posix), [notice](deploy/notices/NOTICE.openthread) |
+| [OpenThread fa9767c](https://github.com/openthread/openthread/tree/fa9767c48286cbc10dd7560454ee86c4bc753ba7) | [License](deploy/notices/LICENSE.openthread), [notice](deploy/notices/NOTICE.openthread) |
+| [Mbed TLS 82e6999](https://github.com/Mbed-TLS/mbedtls/tree/82e69999f91126589a28b70dd75b69fbcabe2711) | [License](deploy/notices/LICENSE.mbedtls) |
+| [cJSON cf97c6f](https://github.com/DaveGamble/cJSON/tree/cf97c6f066d81fdbba4ef722cfd327bbbba2365c) and [cpp-httplib 03cf43e](https://github.com/yhirose/cpp-httplib/tree/03cf43ebaa55f27a2778bed870ea3549f7e84e2c) | [cJSON](deploy/notices/LICENSE.cJSON), [cpp-httplib](deploy/notices/LICENSE.cpp-httplib) |
+| [s6-overlay 3.2.1.0](https://github.com/just-containers/s6-overlay/tree/v3.2.1.0) and [helpers 0.1.2.0](https://github.com/just-containers/s6-overlay-helpers/tree/v0.1.2.0) | [Overlay](deploy/notices/COPYING.s6-overlay), [helpers](deploy/notices/COPYING.s6-overlay-helpers) |
+| [Versions pinned by s6-overlay](https://github.com/just-containers/s6-overlay/blob/v3.2.1.0/conf/versions) | [skalibs, execline, s6, Linux and portable utilities, DNS and networking](deploy/notices/COPYING.skarnet), [s6-rc and s6-linux-init](deploy/notices/COPYING.s6-rc), [BearSSL](deploy/notices/LICENSE.bearssl) |
+
+The base image also includes Ubuntu packages. Consult `/usr/share/doc/<package>/copyright` and `/usr/share/common-licenses/` inside the image. Anyone redistributing a complete image should review every inherited layer, preserve its notices and make the applicable corresponding source available.
+
+## Visual credits
+
+The original dashboard illustrations use SVG and CSS. Palette inspirations include [Dracula](https://draculatheme.com/contribute), [Nord](https://www.nordtheme.com/docs/colors-and-palettes/), [Catppuccin Mocha](https://catppuccin.com/palette/) and [Solarized](https://ethanschoonover.com/solarized/). The cover and social preview use an AI-generated illustration. The dashboard screenshots come from [fictional fixtures](src/native/dashboard/samples.rs).

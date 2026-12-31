@@ -1,0 +1,176 @@
+/* The same trigger and action fit the home panel and full device pages. */
+.rules{container-type:inline-size;list-style:none;padding:0 1.25rem}
+.rules li+li{border-top:1px solid var(--line)}
+.rule-flow{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,1.34fr) auto;gap:.55rem 1rem;padding:1rem 0}
+.rule-step,.rule-state,.rule-top,.rule-code>summary,.json-actions,.rule-toggle button,.json-actions button,.rule-reference summary,.remove summary,.check-result{display:flex;align-items:center}
+.rule-step{gap:.75rem;line-height:1.35;font-size:1rem}
+.rule-step .icon{width:2.3rem;height:2.3rem;border-radius:.75rem}
+.rule-step svg{width:1.28rem;height:1.28rem}
+.rule-step>svg{flex:none;margin-right:.5rem;color:var(--accent)}
+.rule-step b,.brief-title{display:block;font-weight:620}
+.rule-step small{margin-top:.2rem}
+.brief-title{grid-column:1/-1}
+.rule-state{gap:.38rem;font-size:.9rem;font-weight:600;color:var(--ok);white-space:nowrap}
+.rule-state::before{content:"";width:.45rem;height:.45rem;border-radius:50%;background:currentColor}
+.rule-state.paused{color:var(--warn)}
+@container (max-width:42rem){
+  .rule-flow{column-gap:.6rem}
+  .rule-step{gap:.55rem;font-size:.96rem}
+  .rule-step>svg{margin:0}
+  .rule-step .icon{width:2.1rem;height:2.1rem}
+}
+@container (max-width:30rem){
+  .rule-flow{grid-template-columns:minmax(0,1fr) auto;gap:1rem .5rem}
+  .rule-flow .rule-state{grid-area:1/2;align-self:start}
+  .brief-title{grid-column:1}
+  .brief-title+.rule-step,.effect{grid-column:1/-1}
+  .effect{position:relative}
+  .effect>svg{position:absolute;width:1rem;height:1rem;left:.55rem;bottom:100%;transform:rotate(90deg)}
+}
+
+/* Each rule reads as a sentence. The full editor expands in place. */
+.rule-page{position:relative}
+.rule-page .heading{min-height:2.8rem;padding-right:9rem}
+.new-rule>summary{position:absolute;right:0;top:0}
+.rule-page summary,.rule-reference summary{list-style:none}
+.rule-page summary::-webkit-details-marker,.rule-reference summary::-webkit-details-marker{display:none}
+.new-rule[open]>summary{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.new-rule[open]>summary svg{transform:rotate(45deg)}
+.rule+.rule,.new-rule[open]+.rule,.new-rule[open]+.empty{margin-top:1rem}
+.rule-empty{text-align:center;padding:clamp(1.5rem,6vw,4rem) 1.2rem;text-wrap:balance}
+.rule-empty strong{display:block;color:var(--ink);font-size:1.12rem;margin:1rem 0 .4rem}
+.rule-diagram{display:flex;align-items:center;justify-content:center;gap:.65rem;color:var(--accent)}
+.rule{--pad:1.3rem;padding:var(--pad)}
+.rule.saved{display:grid;position:relative;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:1.2rem}
+.rule-top{gap:1rem;align-items:flex-start}
+.rule-top .icon{width:2.9rem;height:2.9rem}
+.rule-top h3{font-size:1.12rem;line-height:1.45;font-weight:610;letter-spacing:-.01em;text-wrap:pretty}
+.rule-copy{min-width:0}
+.rule-copy p{margin-top:.12rem}
+.rule-copy .rule-state,.rule-note{margin-top:.32rem}
+.rule-note{color:var(--muted)}
+.rule form{background:none;border:0;padding:0}
+.rule-code{grid-column:1/-1;grid-row:2;min-width:0}
+.rule-toggle{grid-column:2;grid-row:1;width:7rem;margin-left:9.6rem}
+.rule-toggle button{width:100%}
+.rule-code>summary,.rule-toggle button,.json-actions button[name=check]{
+  min-width:0;justify-content:center;gap:.48rem;border:1px solid var(--control);border-radius:.48rem;
+  padding:.55rem .75rem;font-size:.94rem;font-weight:620;line-height:1.25;min-height:2.8rem
+}
+.rule-code>summary{position:absolute;top:var(--pad);right:calc(var(--pad) + 7.7rem);width:8.9rem;color:var(--accent);white-space:nowrap}
+.rule:not(:has(.rule-toggle)) .rule-code>summary{right:var(--pad)}
+.rule:not(:has(.rule-toggle)) .rule-top{margin-right:9.6rem}
+.rule-code>summary:hover,.rule-code[open]>summary{background:var(--tint);border-color:var(--accent)}
+.rule-toggle button:hover,.json-actions button[name=check]:hover{border-color:var(--accent)}
+.rule-toggle svg,.json-actions svg,.rule-code>summary svg{order:-1;width:1.05rem;height:1.05rem;flex:none}
+.rule-toggle svg{fill:currentColor;stroke-width:1}
+.json-actions svg{stroke-width:2.3}
+.rule-body{margin-top:1.1rem;padding-top:.95rem;border-top:1px solid var(--line)}
+.rule-body>small{margin-bottom:.65rem}
+.composer .hint{margin:.4rem 0 .9rem}
+.rule pre,.json-form textarea,.rule-reference pre{
+  display:block;width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;
+  font:normal 1rem/1.6 var(--mono);font-variant-ligatures:none;tab-size:2;margin:0;border-radius:.5rem;padding:.95rem 1.05rem
+}
+.rule pre,.json-form textarea{background:var(--field);color:var(--ink);border:1px solid var(--control)}
+.rule pre code,.rule-reference pre code{font:inherit}
+.json-form{display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem}
+.json-form textarea{resize:vertical;min-height:8.75rem;max-height:52rem;field-sizing:content;caret-color:var(--accent)}
+.json-form textarea:placeholder-shown{min-height:9.5rem}
+.json-form textarea::placeholder{color:var(--muted);opacity:1}
+.json-form textarea:focus{outline:2px solid var(--accent);outline-offset:3px;box-shadow:var(--primary-glow)}
+.json-actions{justify-content:flex-end;gap:.6rem}
+.json-actions .primary{min-width:6rem}
+.remove{font-size:.92rem;width:fit-content;margin-top:-2.8rem;max-width:calc(100% - 18rem)}
+.remove summary,.rule-reference summary{width:fit-content;gap:.55rem;min-height:2.8rem;color:var(--muted);font-weight:550}
+.remove summary::after,.rule-reference summary::after,.rule-code>summary::after{content:"";flex:none;width:.38rem;height:.38rem;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:translateY(-.1rem) rotate(45deg)}
+.remove[open]>summary::after,.rule-reference[open]>summary::after,.rule-reference details[open]>summary::after,.rule-code[open]>summary::after{transform:translateY(.12rem) rotate(225deg)}
+.remove summary:hover,.remove[open] summary,.remove button{color:var(--warn)}
+.remove form{display:flex;gap:.55rem 1rem;flex-wrap:wrap;align-items:center}
+.remove button{padding:.55rem .75rem;background:var(--warn-tint);font-size:.9rem;white-space:normal}
+.remove button:hover{outline:1px solid currentColor}
+.check-result{gap:.9rem;padding:.9rem 1.15rem;margin:0 0 1rem;border-radius:.85rem;font-size:.95rem;font-weight:550;line-height:1.5}
+.check-result.valid{background:var(--ok-tint);color:var(--ok)}
+.check-result.valid::before{content:"";flex:none;width:.83rem;height:.42rem;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-.1rem) rotate(-45deg)}
+.check-result.invalid{background:var(--warn-tint);color:var(--warn)}
+.check-result.invalid::before{content:"!" / "";flex:none;width:1.05rem;height:1.05rem;display:grid;place-items:center;border:1.5px solid currentColor;border-radius:50%;font:bold .8rem/1 system-ui}
+.rule-preview{font-size:1.08rem;line-height:1.5;font-weight:610;text-wrap:pretty}
+.rule-preview~.hint{margin-top:.35rem}
+.rule-preview~.json-form{margin-top:1rem}
+
+/* Real device names and copyable JSON fragments stay outside the editor. */
+.rule-reference{font-size:.94rem;line-height:1.55;margin-bottom:1rem;color:var(--muted)}
+.rule-reference summary{color:var(--accent);font-weight:600}
+.rule-reference summary:hover{text-decoration:underline;text-underline-offset:.2em}
+.rule-reference summary svg{width:1.1rem;height:1.1rem;flex:none}
+.rule-guide{padding:1.1rem 1.35rem .8rem;background:var(--paper);border-radius:var(--radius);border:1px solid var(--line)}
+.rule-reference code{color:var(--ink)}
+.rule-reference pre,.rule-fragments code{font-size:.92rem;background:var(--field);border:1px solid var(--line);padding:.8rem;user-select:all;-webkit-user-select:all}
+.rule-devices,.rule-fragments{list-style:none;padding:0}
+.rule-devices{margin:.8rem 0;border-top:1px solid var(--line)}
+.rule-devices>li{border-bottom:1px solid var(--line)}
+.rule-devices summary,.rule-devices .read-only{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) 1rem;width:100%;gap:.2rem 1rem;padding:.62rem 0;align-items:center}
+.rule-devices .read-only bdi{font-weight:610;color:var(--ink)}
+.rule-devices summary::after{justify-self:center}
+.rule-devices summary span{color:var(--muted);font-weight:450}
+.rule-devices summary:hover{text-decoration:none}
+.rule-devices summary:hover bdi{text-decoration:underline;text-underline-offset:.2em}
+.rule-fragments{display:grid;gap:.45rem;padding:.25rem 0 1rem}
+.rule-fragments li{display:grid;grid-template-columns:3.5rem minmax(0,1fr);align-items:baseline}
+.rule-fragments span{font:600 .92rem var(--mono);color:var(--climate)}
+.rule-fragments code{width:fit-content;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;border-radius:.4rem;padding:.45rem .7rem}
+.rule-samples{margin-top:.3rem}
+.rule-samples p{margin:.3rem 0 .6rem}
+.rule-examples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,30rem),1fr));gap:.8rem;margin:.8rem 0}
+section:not(.rule-page):has(>.rule-reference){position:relative;max-width:58rem;margin-inline:auto}
+@media(min-width:57rem){
+  section:has(>.rule-reference) .heading{min-height:2.8rem}
+  .rule-reference:not([open]){margin:0}
+  .rule-reference>summary{position:absolute;top:0;right:10rem}
+  .rule-page:not(:has(.new-rule)) .rule-reference>summary{right:0}
+  .rule-page .heading{padding-right:27rem}
+}
+@media(max-width:56.99rem){
+  .rule-page .heading{margin-bottom:.4rem}
+  .rule-reference{margin-bottom:.65rem}
+}
+@media(max-width:46rem){
+  .rule.saved{grid-template-columns:minmax(0,1fr) auto;row-gap:.85rem}
+  .rule-top{grid-column:1/-1}
+  .rule:not(:has(.rule-toggle)) .rule-top{margin-right:0}
+  .rule-code>summary{position:static}
+  .rule-toggle{grid-row:2;margin-left:0;z-index:1}
+  .rule-devices summary,.rule-devices .read-only{grid-template-columns:minmax(0,1fr) 1rem}
+  .rule-devices li span{grid-column:1}
+  .rule-devices summary::after{grid-area:1/2}
+}
+@media(max-width:35rem){
+  .rules{padding:0 1rem}
+  .rule-page .heading{flex-flow:column;align-items:flex-start;gap:.3rem;padding-right:7.6rem}
+  .rule-page .heading .summary{text-align:left}
+  .new-rule>summary{padding:.55rem .8rem;font-size:.94rem}
+  .rule{--pad:1rem}
+  .rule-top{gap:.72rem}
+  .rule-top h3{font-size:1.05rem}
+  .rule-top .icon{width:2.45rem;height:2.45rem}
+  .rule-toggle button{padding:.45rem .5rem;gap:.32rem;font-size:.9rem}
+  .rule-toggle{width:6.35rem}
+  .rule-code>summary{width:8.55rem;padding-inline:.45rem}
+  .json-form textarea,.rule pre,.rule-reference pre{padding:.8rem .62rem}
+  .json-actions button[name=check]{padding:.5rem .6rem}
+  .json-actions .primary{min-width:4.55rem}
+  .remove{margin:.4rem 0 -.35rem;max-width:100%}
+  .rule-guide{padding:.85rem .95rem .6rem}
+  .rule-fragments li{grid-template-columns:minmax(0,1fr);gap:.25rem}
+}
+@media(max-width:29rem){
+  .json-actions button{flex:1 1 auto}
+  .json-actions button[name=check]{flex:2 0 auto}
+}
+@media(max-width:22.5rem){
+  .rule-code>summary{width:7.6rem}
+  .rule-toggle button svg,.rule-code>summary svg,.json-actions button[name=check] svg{display:none}
+}
+@supports not (field-sizing:content){
+  @media(max-width:35rem){.json-form textarea{min-height:12rem}}
+}

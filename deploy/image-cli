@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+cd /work
+umask 077
+# Only the controller uses the filtered BlueZ connection. OTBR needs its own bus.
+export MATTERSCOUT_IMAGE=1 DBUS_SYSTEM_BUS_ADDRESS=unix:path=/host/bluez
+# An offline check may already have an empty bounding set (--cap-drop=all).
+# Trying to drop it again would require CAP_SETPCAP.
+if grep -Eq '^CapBnd:[[:space:]]+0+$' /proc/self/status; then
+    exec /usr/bin/setpriv --no-new-privs -- /usr/local/libexec/matter-gw "$@"
+fi
+exec /usr/bin/setpriv --no-new-privs --bounding-set=-all --inh-caps=-all \
+  --ambient-caps=-all -- /usr/local/libexec/matter-gw "$@"

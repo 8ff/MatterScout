@@ -1,0 +1,80 @@
+[package]
+name = "matter-gw"
+version = "0.1.0"
+edition = "2024"
+description = "MatterScout, a local Rust controller for Matter over Thread on Linux"
+repository = "https://github.com/8ff/MatterScout"
+license = "GPL-3.0-or-later"
+readme = "README.md"
+keywords = ["matter", "thread", "home-automation", "openthread", "linux"]
+categories = ["command-line-utilities", "hardware-support"]
+publish = false
+# Limit local package archives to public project material, even outside Git.
+include = [
+    "/Cargo.toml", "/Cargo.lock", "/matter-ai", "/README.md", "/install.sh",
+    "/Containerfile", "/.containerignore", "/.dockerignore",
+    "/.gitattributes", "/.gitignore", "/.github/workflows/ci.yml", "/.github/workflows/release.yml",
+    "/.github/ISSUE_TEMPLATE/*.yml", "/.github/pull_request_template.md",
+    "/AGENTS.md", "/CONTRIBUTING.md", "/SECURITY.md", "/TESTING.md",
+    "/THIRD_PARTY.md", "/LICENSE",
+    "/src/**/*.rs", "/src/native/LICENSE-rs-matter", "/src/native/web/agent-guide.md",
+    "/src/native/dashboard/*.css", "/src/native/dashboard/horizon.svg",
+    "/src/native/trust/README.md", "/src/native/trust/NOTICE-connectedhomeip",
+    "/src/native/trust/ikea-paa-g1.der", "/src/native/trust/production-paa.bin",
+    "/src/native/trust/production-paa.json",
+    "/docs/*.md", "/docs/images/architecture.svg", "/docs/images/mark.svg",
+    "/docs/images/cover.jpg", "/docs/images/social-preview.jpg",
+    "/docs/images/dashboard.png", "/docs/images/mesh.png",
+    "/docs/images/rules.png", "/docs/images/support.png",
+    "/deploy/image-cli", "/deploy/image-entrypoint", "/deploy/installer-header",
+    "/deploy/matterscout", "/deploy/update.py", "/deploy/matterscout.service", "/deploy/matter-gw.service",
+    "/deploy/notices/COPYING.s6-overlay", "/deploy/notices/COPYING.s6-overlay-helpers",
+    "/deploy/notices/COPYING.s6-rc", "/deploy/notices/COPYING.skarnet",
+    "/deploy/notices/LICENSE.bearssl", "/deploy/notices/LICENSE.cJSON",
+    "/deploy/notices/LICENSE.cpp-httplib", "/deploy/notices/LICENSE.mbedtls",
+    "/deploy/notices/LICENSE.openthread", "/deploy/notices/LICENSE.ot-br-posix",
+    "/deploy/notices/NOTICE.openthread",
+    "/tools/*.py", "/tools/*.sh", "/tests/*.rs", "/tests/*.py", "/tests/*.sh",
+    "/tests/virtual-radio/*.sh", "/tests/virtual-radio/run.py",
+    "/tests/virtual-radio/uart.c", "/tests/virtual-radio/README.md",
+]
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+async-io = "2"
+blocking = "1"
+bytes = "1"
+clap = { version = "4.6", features = ["derive"] }
+# rs-matter uses Embassy timers on the futures-lite executor.
+embassy-time-queue-utils = { version = "0.3", features = ["generic-queue-128"] }
+futures-lite = "2"
+http = "1"
+http-body-util = "0.1"
+httparse = "1.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libc = "0.2"
+log = "0.4"
+matter-cert = "=0.3.2"
+matter-commissioning = "=0.11.0"
+mdns-sd = { version = "0.23.1", default-features = false }
+multer = "3.1"
+rand = "0.10"
+# Stdio and authenticated HTTP share the same handler. HTTP reuses the
+# loopback dashboard listener and runs the SDK off the Matter executor.
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
+rpassword = "7"
+rqrr = "0.11"
+zeroize = { version = "1", features = ["serde"] }
+rs-matter = { version = "=0.5.1", features = ["zbus", "max-sessions-64"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+subtle = "2.6"
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "time", "io-std", "io-util"] }
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+zbus = "5.19"
+
+[dev-dependencies]
+qrcodegen-no-heap = "1.8.1"

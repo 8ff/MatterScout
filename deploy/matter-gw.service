@@ -1,0 +1,25 @@
+[Unit]
+Description=Local Matter-over-Thread gateway
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=%h/matter_gw
+RuntimeDirectory=matter-gw
+RuntimeDirectoryMode=0700
+ExecStart=%h/matter_gw/target/release/matter-gw serve
+ExecStopPost=%h/matter_gw/target/release/matter-gw service-down
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=20
+# On a group SIGTERM, podman unshare reports exit 1 even for an intentional
+# stop. SIGHUP stops the wrapper and controller cleanly as a group. Keep real
+# exit 1 failures eligible for a restart.
+KillMode=control-group
+KillSignal=SIGHUP
+TimeoutStopSec=90
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

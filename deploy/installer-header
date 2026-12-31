@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Self-extracting MatterScout Linux release. Verify the release's published
+# checksum before running. This second check detects a truncated download.
+set -euo pipefail
+umask 077
+(
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    line=$(LC_ALL=C awk '/^__MATTERSCOUT_PAYLOAD__$/ {print NR + 1; exit}' "$0")
+    [[ $line =~ ^[0-9]+$ ]] || { echo 'Incomplete MatterScout download.' >&2; exit 1; }
+    tail -n +"$line" -- "$0" > "$tmp/bundle.tar.gz"
+    hash=$(sha256sum < "$tmp/bundle.tar.gz")
+    if [[ ${hash%% *} != '@PAYLOAD_SHA256@' ]]; then
+        echo 'MatterScout download is damaged. Download the installer again.' >&2
+        exit 1
+    fi
+    tar --no-same-owner -xzf "$tmp/bundle.tar.gz" -C "$tmp"
+    bash "$tmp/install.sh" "$@"
+)
+exit $?
+# This marks the exact byte boundary before the compressed application.
+# shellcheck disable=SC2317
+__MATTERSCOUT_PAYLOAD__
