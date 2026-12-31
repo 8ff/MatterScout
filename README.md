@@ -54,6 +54,8 @@ Run **one** option in a Linux terminal (x86-64 or ARM64). If your browser is on 
 docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
+[Using Podman?](docs/installation.md#docker-or-podman)
+
 ### Standalone binary
 
 No Docker? [Install the binary](docs/installation.md#standalone-binary) and run it in a temporary folder.
@@ -63,13 +65,13 @@ curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh &&
   (demo=$(mktemp -d) && cd "$demo" && ~/.local/bin/matter-gw)
 ```
 
-[**Open the demo**](http://127.0.0.1:5580/demo) · [Podman instructions](docs/installation.md#docker-or-podman)
+[**Open the demo**](http://127.0.0.1:5580/demo). If the setup page opens, choose **Try sample devices**.
 
 [![MatterScout dashboard with switches, sensor readings and a motion timer](docs/images/dashboard.png)](docs/dashboard.md)
 
 ## Devices and rules
 
-In **Rules → New rule**, [turn on a light when someone enters a room](docs/rules.md#motion-lighting) or [send a notification when a door opens](docs/notifications.md).
+Use [**Rules → New rule**](docs/rules.md) to [turn on a light when someone enters a room](docs/rules.md#motion-lighting) or [send a notification when a door opens](docs/notifications.md).
 
 [Tested devices](docs/dashboard.md#tested-models) · [Request device support](CONTRIBUTING.md#request-device-support) · [Thread map](docs/dashboard.md#read-the-thread-mesh) · [AI assistants](docs/agents.md) · [Backups](docs/operations.md#back-up-the-gateway)
 
