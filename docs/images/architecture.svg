@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="606" viewBox="0 0 860 606" role="img" aria-labelledby="title desc">
+  <title id="title">How the packaged MatterScout gateway works</title>
+  <desc id="desc">A browser or HTTP agent reaches port 5580 on host loopback. Terminal commands and stdio agents use Podman exec. One rootless container holds the Rust controller and OpenThread Border Router, with persistent state mounted from the host. Everyday traffic travels through the SLZB-07 radio over Thread. Setup also uses the Linux host's Bluetooth adapter via a BlueZ proxy.</desc>
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#292235"/>
+      <stop offset="1" stop-color="#171a2b"/>
+    </linearGradient>
+    <linearGradient id="sun">
+      <stop stop-color="#ffd177"/>
+      <stop offset="1" stop-color="#ff9f4e"/>
+    </linearGradient>
+    <style>
+      text {font-family:"Segoe UI",Helvetica,Arial,sans-serif;fill:#f8f8ff;font-size:19px;font-weight:600}
+      .detail {fill:#c0c9e1;font-size:16px;font-weight:400}
+      .tag {fill:#ffcb70;font-size:15px;letter-spacing:1.3px}
+      .card {fill:#151928;stroke:#414b66;stroke-width:1.2}
+      .line {fill:none;stroke:#a3afce;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+      .thread {stroke:#60f3bb}
+      .ble {stroke:#79e1ff}
+      .setup {stroke-dasharray:5 6}
+    </style>
+  </defs>
+  <rect x=".5" y=".5" width="859" height="605" rx="18" fill="#0b0e19" stroke="#373e55"/>
+
+  <!-- Host entry points -->
+  <g class="card">
+    <rect x="20" y="20" width="400" height="76" rx="12"/>
+    <rect x="440" y="20" width="400" height="76" rx="12"/>
+  </g>
+  <g class="line">
+    <g transform="translate(43 45)">
+      <rect width="32" height="26" rx="4"/>
+      <path d="M0 9h32M12 9v17M6 4.5h1"/>
+    </g>
+    <g transform="translate(463 45)">
+      <rect width="32" height="26" rx="4"/>
+      <path d="m7 8 6 5-6 5m10 0h8"/>
+    </g>
+    <path d="M220 97v10q0 9 9 9h402q9 0 9-9V97M282 116v19m-5-5 5 6 5-6"/>
+  </g>
+  <circle cx="282" cy="116" r="3.5" fill="#a3afce"/>
+  <text x="94" y="52">Browser and HTTP agents</text>
+  <text x="94" y="76" class="detail">Host loopback · 127.0.0.1:5580</text>
+  <text x="514" y="52">Terminal and stdio agents</text>
+  <text x="514" y="76" class="detail">Local launcher · podman exec</text>
+
+  <!-- Packaged controller and router share one private network namespace. -->
+  <rect x="20" y="141" width="524" height="323" rx="16" fill="#13162a" stroke="#9c7955" stroke-width="1.4"/>
+  <text x="42" y="174" class="tag">ROOTLESS PODMAN</text>
+  <text x="521" y="174" text-anchor="end" class="detail">Shared network namespace</text>
+  <rect x="40" y="193" width="484" height="104" rx="12" fill="url(#panel)" stroke="url(#sun)" stroke-width="1.6"/>
+  <g transform="translate(61 224)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 31V17L22 4l18 13v14" stroke="#ffbd42" stroke-width="3.5"/>
+    <path d="m11 34 11-13 11 13" stroke="#a594ff" stroke-width="3"/>
+    <circle cx="11" cy="34" r="4.5" fill="#ffbd42"/>
+    <circle cx="33" cy="34" r="4.5" fill="#ffbd42"/>
+    <circle cx="22" cy="21" r="5" fill="#ff83cd"/>
+  </g>
+  <text x="124" y="238" style="font-size:27px;letter-spacing:-.5px">Matter<tspan fill="#ffbd42">Scout</tspan></text>
+  <text x="124" y="266" class="detail" style="fill:#ebecfa">Rust controller · Subscriptions · Rules · Timers</text>
+  <path class="line thread" d="M282 303v41m-5-35 5-6 5 6m-10 29 5 6 5-6"/>
+  <rect x="40" y="350" width="484" height="94" rx="12" class="card"/>
+  <g class="line thread" transform="translate(65 381)">
+    <rect x="0" y="19" width="36" height="12" rx="4"/>
+    <path d="M6 25h1m5 0h1m13 0h4M18 19v-7M12 8a8 8 0 0 1 12 0M7 3a15 15 0 0 1 22 0"/>
+  </g>
+  <text x="124" y="391">OpenThread Border Router</text>
+  <text x="124" y="418" class="detail">Private REST API · 127.0.0.1:8081</text>
+
+  <!-- The host provides persistent storage and a filtered BlueZ proxy. -->
+  <text x="590" y="174" class="tag">LINUX HOST</text>
+  <path class="line" d="M530 245h54m-48-5-6 5 6 5m42-10 6 5-6 5"/>
+  <rect x="590" y="193" width="250" height="104" rx="12" class="card"/>
+  <g transform="translate(609 228)" class="line" style="stroke:#c2a6ff">
+    <ellipse cx="14" cy="6" rx="14" ry="5.5"/>
+    <path d="M0 6v22a14 5.5 0 0 0 28 0V6M0 17a14 5.5 0 0 0 28 0"/>
+  </g>
+  <text x="655" y="230">Saved state</text>
+  <text x="655" y="253" class="detail">Container path</text>
+  <text x="655" y="274" class="detail">/work/state</text>
+  <path class="line ble setup" d="M479 298v15q0 10 10 10h216q10 0 10 10v10"/>
+  <path class="line ble" d="m710 338 5 6 5-6"/>
+  <rect x="590" y="350" width="250" height="94" rx="12" class="card"/>
+  <path d="m611 389 23 18-12 10v-40l12 10-23 18" class="line ble"/>
+  <text x="655" y="391">Bluetooth LE</text>
+  <text x="655" y="418" class="detail">Filtered BlueZ proxy</text>
+
+  <!-- Solid path for normal operation, dashed path for commissioning. -->
+  <path class="line thread" d="M282 470v44m-5-38 5-6 5 6m-10 32 5 6 5-6"/>
+  <text x="304" y="498" class="detail" style="fill:#72f8c9">Thread · SLZB-07 radio</text>
+  <path class="line ble setup" d="M715 445v68"/>
+  <path class="line ble" d="m710 508 5 6 5-6"/>
+  <text x="735" y="498" class="detail" style="fill:#88e6ff">Setup only</text>
+  <rect x="20" y="520" width="820" height="66" rx="12" fill="#102628" stroke="#317062"/>
+  <g class="line thread" transform="translate(43 540)">
+    <rect x="0" y="1" width="17" height="24" rx="4"/>
+    <path d="M0 13h17M7 7h3m-3 12h3M34 9h18v3a9 9 0 0 1-18 0ZM38 9V2m10 7V2m-5 19v4"/>
+    <circle cx="78" cy="13" r="12"/>
+    <circle cx="78" cy="13" r="6"/>
+  </g>
+  <text x="156" y="560" style="fill:#72f8c9">Matter-over-Thread devices</text>
+  <text x="814" y="559" text-anchor="end" class="detail" style="fill:#c3efdf">Switches · Plugs · Sensors</text>
+</svg>

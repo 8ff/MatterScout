@@ -1,0 +1,138 @@
+name: Linux release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  # main already has a CI run. A tag must pass CI on its exact commit too.
+  tests:
+    if: github.ref_type == 'tag' && !github.event.deleted
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Build and test Linux x86-64
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Require a tag on main's history
+        if: github.ref_type == 'tag'
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor HEAD origin/main
+
+      - name: Check the rootless build environment
+        run: |
+          if ! command -v crun || ! command -v newuidmap || ! command -v newgidmap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends crun uidmap
+          fi
+          podman --version
+          engine=$(podman --remote=false info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}')
+          echo "Rootless and OCI runtime: $engine"
+          test "$engine" = "true crun"
+
+      - name: Assemble the installer and matching sources and run the simulator
+        run: ./tools/package-linux.sh dist/release
+
+      - name: Exercise the installed update command against the actual package
+        run: |
+          (cd dist/release && sha256sum --check --strict SHA256SUMS)
+          python3 -I tests/update.py dist/release
+
+      - name: Keep the four tested files together
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: matterscout-linux-amd64-${{ github.run_attempt }}
+          path: |
+            dist/release/matterscout-*-linux-amd64.run
+            dist/release/matterscout-*-source.zip
+            dist/release/matterscout-*-crate-sources.zip
+            dist/release/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Only a tag push can publish. This runner never checks out project code
+  # or executes the downloaded installer with write access to the repository.
+  publish:
+    name: Attest and publish the tested release
+    needs: [tests, package]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == '8ff/MatterScout'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency: matterscout-publish
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: assets
+
+      - name: Match filenames and hashes to the release tag
+        working-directory: assets
+        shell: bash
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          name=matterscout-${GITHUB_REF_NAME#v}
+          test "$(find . -mindepth 1 | wc -l)" -eq 4
+          sha256sum "$name-linux-amd64.run" "$name-source.zip" "$name-crate-sources.zip" | cmp - SHA256SUMS
+
+      - name: Record build provenance for all four files
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: assets/*
+          create-storage-record: false
+
+      - name: Check the tag, upload a draft and verify GitHub's digests before publication
+        working-directory: assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/commits/refs/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh api "$api/releases" --paginate --jq '.[] | select(.prerelease == false) | .tag_name' > ../versions
+          if grep -Fxq "$tag" ../versions; then
+            echo "A draft or published release already uses this tag. Review it before retrying."
+            exit 1
+          fi
+          latest=$(sort -V ../versions | tail -n 1)
+          if [[ -n $latest ]] && ! printf '%s\n' "$latest" "$tag" | sort -V --check=quiet; then
+            echo "Refusing to replace a newer release."
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --target "$GITHUB_SHA" --title "MatterScout $tag" --generate-notes \
+            --notes "Linux x86-64. Back up before upgrading. See [installation and verification](https://github.com/$GITHUB_REPOSITORY/blob/$tag/docs/installation.md#quick-install)." \
+            ./*.run ./*.zip SHA256SUMS
+          id=$(gh api "$api/releases" | jq -r --arg tag "$tag" '.[] | select(.draft and .tag_name == $tag) | .id')
+          [[ $id =~ ^[0-9]+$ ]]
+          gh api "$api/releases/$id/assets" --jq '.[] | [.digest, .name] | join("  ")' | sort > ../uploaded
+          sha256sum matterscout-* SHA256SUMS | sed 's/^/sha256:/' | sort | cmp - ../uploaded
+          test "$(gh api "$api/commits/refs/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh api -X PATCH "$api/releases/$id" -F draft=false -f make_latest=true --jq .html_url

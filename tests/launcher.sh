@@ -1,0 +1,358 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise the host launcher with a fake radio, Podman, BlueZ and dashboard.
+# No access to the machine's Podman store, serial devices or gateway state.
+set -euo pipefail
+cd "$(dirname -- "$0")/.."
+bash -n deploy/matterscout
+python3 -I - <<'PY'
+import fcntl
+import http.server
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+
+if os.geteuid() == 0:
+    raise SystemExit("Run as a regular user, just like the rootless launcher.")
+
+class SignIn(http.server.BaseHTTPRequestHandler):
+    body = b'<input id="login-code">'
+
+    def do_GET(self):
+        assert self.path == "/" and "Authorization" not in self.headers
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    def log_message(self, *args):
+        pass
+
+PODMAN = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+root = pathlib.Path.home()
+args = sys.argv[1:]
+assert args.pop(0) == "--remote=false"
+assert "CONTAINER_HOST" not in os.environ
+cid = "a" * 64
+record = root / "container"
+mode = os.environ.get("SIM", "")
+cmd = args.pop(0)
+if mode == "cleanup":
+    # Recovery has no installed image, old router or radio to inspect.
+    assert cmd in ("info", "container", "rm")
+    assert "matter-gw-otbr" not in args
+if cmd == "info":
+    print("false crun" if mode == "rootful" else "true crun")
+elif cmd == "image":
+    assert args == ["exists", "b" * 64]
+elif cmd == "container":
+    if args[0] == "exists":
+        if mode == "uncertain":
+            sys.exit(125)
+        sys.exit(0 if (mode == "legacy" if args[1] == "matter-gw-otbr" else record.exists()) else 1)
+    if args[-1] == "matter-gw-otbr":
+        print("true")
+    else:
+        assert args[-1] in (cid, "matterscout")
+        print(json.dumps([json.loads(record.read_text())]))
+elif cmd == "create":
+    assert "--pull=never" in args and args[-1] == "b" * 64
+    def values(flag):
+        return [args[i+1] for i, arg in enumerate(args) if arg == flag]
+    assert values("--publish") == ["127.0.0.1:5580:5580"]
+    assert values("--group-add") == ["keep-groups"]
+    assert values("--workdir") == ["/work"]
+    assert not values("--env") and not any("INITIALIZE" in arg for arg in args)
+    assert not record.exists()
+    assert len(values("--device")) == 2 and values("--device")[0].endswith(":/dev/slzb07")
+    assert all(d.startswith(str(root)) for d in values("--device"))
+    labels = dict(pair.split("=",1) for pair in values("--label"))
+    mounts = []
+    for spec in values("--volume"):
+        host, dest, *opts = spec.split(":")
+        assert host.startswith(str(root)) and pathlib.Path(host).exists()
+        mounts.append(dict(Type="bind",Source=host,Destination=dest,RW="ro" not in opts))
+    net, = [a.split("=", 1)[1] for a in args if a.startswith("--network=")]
+    assert "enable_ipv6=true" in net
+    ports = {"5580/tcp": [{"HostIp": "127.0.0.1", "HostPort":"5580"}]}
+    info = dict(Name="matterscout",Id=cid,Image=args[-1],Config=dict(Labels=labels),
+                Mounts=mounts,State=dict(Running=False),
+                HostConfig=dict(NetworkMode=net,PortBindings=ports))
+    record.write_text(json.dumps(info))
+    if mode == "interrupted":
+        (root / "creating").touch()
+        time.sleep(0.4)
+    print(cid)
+elif cmd == "exec":
+    if os.isatty(0) and os.isatty(1) and "pair" in args:
+        assert args.pop(1) == "-t"
+    assert args[:5] == ["-i","--workdir","/work",cid,"/usr/local/bin/matterscout"]
+    if args[5:] == ["mcp"]:
+        sys.stdout.buffer.write(sys.stdin.buffer.read())
+    else:
+        print(json.dumps(args[5:]))
+elif cmd == "start":
+    assert args == ["--attach","--sig-proxy=false",cid]
+    obj = json.loads(record.read_text())
+    obj["State"]["Running"] = True
+    record.write_text(json.dumps(obj))
+    (root / "started").touch()
+    if mode == "exit":
+        sys.exit(78)
+    while record.exists():
+        time.sleep(0.02)
+elif cmd in ("stop","rm"):
+    assert args[-1] == cid and "--force" not in args
+    obj = json.loads(record.read_text())
+    if cmd == "stop":
+        obj["State"]["Running"] = False
+        record.write_text(json.dumps(obj))
+    else:
+        assert args == ["--ignore", cid]
+        assert not obj["State"]["Running"]
+        record.unlink()
+else:
+    raise AssertionError(cmd)
+'''
+
+PROXY = r'''#!/usr/bin/env python3
+import os, pathlib, signal, socket, sys
+flag, address, path, *args = sys.argv[1:]
+assert flag == "--fd=1" and address.endswith("/system_bus_socket")
+assert args == ["--filter","--talk=org.bluez"]
+s = socket.socket(socket.AF_UNIX)
+s.bind(path)
+s.listen()
+(pathlib.Path.home() / "proxy").write_text(str(os.getpid()))
+os.write(1, b"x")
+signal.pause()
+'''
+
+with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPServer(("127.0.0.1", 0), SignIn) as dashboard:
+    threading.Thread(target=dashboard.serve_forever, daemon=True).start()
+    root = Path(temp)
+    runtime = root / "runtime"
+    runtime.mkdir()
+    base = root / ".local/share/matterscout"
+    base.mkdir(parents=True, mode=0o700)
+    state = base / "state"
+    pin = base / "image-id"
+    pin.write_text("sha256:" + "b"*64 + "\n")
+    radio = root / "usb-SMLIGHT_SMLIGHT_SLZB-07_fixture"
+    radio.symlink_to("/dev/null")
+    (root / "tun").symlink_to("/dev/null")
+    launcher = Path("deploy/matterscout").read_text()
+    for orig, fake in [
+        ("/dev/serial/by-id/", temp + "/"),
+        ("/dev/net/tun", temp + "/tun"),
+        ("/run/dbus/system_bus_socket", temp + "/system_bus_socket"),
+        ('HTTPConnection("127.0.0.1", 5580,', f'HTTPConnection("127.0.0.1", {dashboard.server_port},'),
+    ]:
+        assert orig in launcher
+        launcher = launcher.replace(orig, fake)
+    for name, source in [("podman", PODMAN), ("xdg-dbus-proxy", PROXY), ("matterscout", launcher)]:
+        (root/name).write_text(source)
+        (root/name).chmod(0o700)
+    env = dict(HOME=temp, XDG_RUNTIME_DIR=str(runtime), CONTAINER_HOST="unused",
+               PATH=temp+":/usr/bin:/bin")
+    entry = str(root / "matterscout")
+    record = root / "container"
+
+    def run(*args, rc=0, data=b"", mode="", restore=False):
+        result = subprocess.run([entry,*args], env=dict(env,SIM=mode), input=data,
+                                capture_output=True, timeout=8)
+        assert result.returncode == rc, (args,result.returncode,result.stderr)
+        if args == ("ready",):
+            assert not result.stdout and not result.stderr
+        if restore:
+            assert b"Restore" in result.stderr
+        return result.stdout
+
+    def restart():
+        (root/"started").unlink(missing_ok=True)
+        run("start", rc=78, mode="exit")
+        assert (root/"started").exists()
+        assert not record.exists() and not list(runtime.iterdir())
+
+    help_text = run("--help")
+    assert b"Usage" in help_text and b"cleanup-stopped" not in help_text
+    run("exec", "sh", rc=2)
+    run("init", rc=2)
+    run("cleanup-stopped", "extra", rc=1)
+    run("cleanup-stopped", mode="cleanup")
+    run("cleanup-stopped", mode="uncertain", rc=1)
+    run("ready", rc=1)
+    pin.write_text("localhost/matterscout:latest")
+    run("start", rc=1)
+    run("cleanup-stopped", rc=1)
+    pin.write_text("sha256:" + "b"*64 + "\n")
+    run("start", rc=78, restore=True)
+    assert not state.exists()
+    wrong = root / "not-the-gateway"
+    wrong.mkdir(mode=0o700)
+    wrong.chmod(0o750)
+    state.symlink_to(wrong)
+    run("start", rc=78, restore=True)
+    state.unlink()
+    assert not list(wrong.iterdir()) and (wrong.stat().st_mode & 0o777) == 0o750
+    state.mkdir(mode=0o700)
+    otbr = state/"otbr"
+    run("start", rc=78, restore=True)
+    assert not list(state.iterdir())
+    otbr.symlink_to(wrong)
+    run("start", rc=78, restore=True)
+    otbr.unlink()
+    otbr.mkdir(mode=0o700)
+    otbr.chmod(0o750)
+    run("start", rc=78, restore=True)
+    assert (otbr.stat().st_mode & 0o777) == 0o750
+    otbr.chmod(0o700)
+    assert not (root/"proxy").exists()
+    run("start", rc=1, mode="legacy")
+    run("start", rc=1, mode="uncertain")
+    extra = root / "usb-SMLIGHT_SMLIGHT_SLZB-07_second"
+    extra.symlink_to("/dev/null")
+    run("start", rc=1)
+    extra.unlink()
+    # Only the installer writes the marker. The image verifies its contents.
+    pending = state/".starting"
+    pending.mkdir(mode=0o700)
+    restart()
+    assert pending.is_dir() and not list(pending.iterdir())
+    pending.rmdir()
+    restart()
+    assert not pending.exists()
+    thread = state / "otbr/thread"
+    thread.mkdir()
+    restart()
+    assert not pending.exists()
+    pin.write_text("b"*64)
+    (state/"native").mkdir()
+    restart()
+    assert not pending.exists()
+    # A stop during container creation must not leave anything running.
+    with subprocess.Popen([entry,"start"], env=dict(env,SIM="interrupted")) as creating:
+        for _ in range(300):
+            if (root/"creating").exists() or creating.poll() is not None:
+                break
+            time.sleep(0.02)
+        creating.terminate()
+        assert creating.wait(timeout=5) == 0 and (root/"creating").exists()
+        assert not record.exists() and not list(runtime.iterdir())
+
+    for lost_proxy in [False, True]:
+        (root/"started").unlink()
+        with subprocess.Popen([entry,"start"], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True) as p:
+            try:
+                for _ in range(300):
+                    if (root/"started").exists() or p.poll() is not None:
+                        break
+                    time.sleep(0.02)
+                assert (root/"started").exists() and p.poll() is None
+                if lost_proxy:
+                    os.kill(int((root/"proxy").read_text()), signal.SIGTERM)
+                    assert p.wait(timeout=5) == 1
+                    continue
+                run("start",rc=1)
+                run("cleanup-stopped",rc=1)
+                pending.mkdir(mode=0o700)
+                assert not run("ready")
+                for cmd in ("login", "invite", "mcp", "nodes", "pair"):
+                    assert not run(cmd, rc=1)
+                pending.rmdir()
+                SignIn.body = b"unrelated"
+                assert not run("ready",rc=1)
+                assert json.loads(run("login")) == ["auth","login"]
+                assert json.loads(run("invite","Test helper")) == ["auth","invite","Test helper"]
+                for cmd in ("status","pair","nodes","rule","watch","power","read","refresh","scan","registrations"):
+                    assert json.loads(run(cmd,"--help")) == [cmd,"--help"]
+                master, slave = os.openpty()
+                try:
+                    for cmd in ("pair", "mcp"):
+                        subprocess.run([entry,cmd,"--help"], env=env, stdin=slave, stdout=slave,
+                                       timeout=6, check=True)
+                        assert json.loads(os.read(master, 256)) == [cmd,"--help"]
+                finally:
+                    os.close(master)
+                    os.close(slave)
+                payload = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+                assert run("mcp", data=payload) == payload
+                original = record.read_text()
+                for fault in [
+                    lambda c: c["Config"]["Labels"].clear(),
+                    lambda c: c["Mounts"][0].update(Source=temp),
+                    lambda c: c["HostConfig"]["PortBindings"].clear(),
+                    lambda c: c.update(Image="e"*64),
+                    lambda c: c.update(Id="not-an-id"),
+                ]:
+                    bad = json.loads(original)
+                    fault(bad)
+                    record.write_text(json.dumps(bad))
+                    assert not run("login", rc=1)
+                record.write_text(original)
+                p.terminate()
+                assert p.wait(timeout=5) == 0
+            finally:
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGKILL)
+                assert not record.exists() and not list(runtime.iterdir()), p.stderr.read()
+    # A matching, stopped instance is stale. Live and unrelated instances
+    # must be left alone even when the original launcher has gone away.
+    record.write_text(original)
+    run("start",rc=1)
+    run("cleanup-stopped",rc=1)
+    assert record.read_text() == original
+    stopped = json.loads(original)
+    stopped["State"]["Running"] = False
+    stopped["Config"]["Labels"]["io.matterscout.managed"] = "0"
+    record.write_text(json.dumps(stopped))
+    run("start",rc=1)
+    run("cleanup-stopped",rc=1)
+    assert json.loads(record.read_text()) == stopped
+    stopped["Config"]["Labels"]["io.matterscout.managed"] = "1"
+    record.write_text(json.dumps(stopped))
+    restart()
+    # Recover a stopped gateway before replacing the pin, even if the old
+    # image and USB radio have disappeared. Reject pin or mount mismatches.
+    radio.unlink()
+    (root/"proxy").unlink()
+    record.write_text(json.dumps(stopped))
+    run("cleanup-stopped", mode="rootful", rc=1)
+    pin.write_text("e"*64)
+    run("cleanup-stopped", mode="cleanup", rc=1)
+    assert json.loads(record.read_text()) == stopped
+    pin.write_text("b"*64)
+    for fault in [
+        lambda c: c["Mounts"][1].update(Source=temp),
+        lambda c: c["HostConfig"]["PortBindings"].clear(),
+        lambda c: c["State"].update(Paused=True),
+        lambda c: c["Config"]["Labels"].pop("io.matterscout.instance"),
+    ]:
+        bad = json.loads(json.dumps(stopped))
+        fault(bad)
+        record.write_text(json.dumps(bad))
+        run("cleanup-stopped", mode="cleanup", rc=1)
+        assert json.loads(record.read_text()) == bad
+    record.write_text(json.dumps(stopped))
+    lock = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run("cleanup-stopped", mode="cleanup", rc=1)
+        assert json.loads(record.read_text()) == stopped
+    finally:
+        os.close(lock)
+    assert not run("cleanup-stopped", mode="cleanup")
+    assert not record.exists() and not (root/"proxy").exists()
+    # A completed installation must remain missing if its data disappears.
+    state.rename(base/"disconnected")
+    run("start", rc=78, restore=True)
+    assert not state.exists()
+    dashboard.shutdown()
+print("Launcher passed startup, state, ownership, command, readiness and shutdown checks.")
+PY

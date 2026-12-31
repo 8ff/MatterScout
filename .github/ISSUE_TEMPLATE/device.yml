@@ -1,0 +1,36 @@
+name: Device support request
+description: Ask MatterScout to recognize an accessory or support a missing reading, event or control.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Keep setup codes, QR labels, serial numbers, private names, addresses, credentials, logs, `state/` and backups out of it. For a security concern, follow the repository’s `SECURITY.md`.
+
+        A short description is enough, even if pairing failed. The other fields are optional.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should MatterScout do?
+      description: Tell us what kind of accessory you have, what you want to do and what happens today.
+      placeholder: My dimmable bulb pairs and switches on and off. I’d like to adjust its brightness.
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Manufacturer and product model
+      description: A public model name, product page or manual helps us identify the accessory. Include firmware if known.
+  - type: input
+    id: environment
+    attributes:
+      label: MatterScout version and host OS
+      description: Include the release or commit, Linux distribution and version, and radio model if relevant.
+  - type: textarea
+    id: report
+    attributes:
+      label: Redacted device support report
+      description: |
+        For a paired, reachable device, open **Devices → Details → Preview support report → Download JSON**.
+        The report identifies the product and its capabilities. Review it **before** attaching it. GitHub uploads attachments immediately.
+        Skip this field if the report is unavailable or you prefer to keep it private.
+      placeholder: Drop the reviewed matterscout-device-report.json here or paste its JSON.

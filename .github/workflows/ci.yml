@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Rust, simulator and dashboard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the source snapshot before building
+        run: python3 -I tests/public_files.py --staged --git-only
+
+      - name: Install stable Rust with rustfmt and Clippy
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check packaging and simulate installation, upgrade and restart
+        run: |
+          cmp .containerignore .dockerignore
+          for script in matter-ai deploy/image-*; do
+            sh -n "$script"
+          done
+          for script in install.sh tools/*.sh deploy/installer-header deploy/matterscout tests/*.sh tests/virtual-radio/*.sh; do
+            bash -n "$script"
+          done
+          python3 -m compileall -q deploy tools tests
+          ./tests/installer.sh
+          ./tests/launcher.sh
+          python3 -I tests/update.py
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Verify Cargo package contents and dependency notices
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          python3 -I tests/public_files.py --staged
+          python3 tools/rust_notices.py "$RUNNER_TEMP/RUST-NOTICES.txt"
+
+      - name: Lint all targets
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Check Rust documentation
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --locked --no-deps --document-private-items
+
+      - name: Run tests and render fictional dashboard pages
+        env:
+          MATTER_GW_SAMPLE_PAGES: "1"
+        run: cargo test --locked --no-fail-fast
+
+      # Include the slow simulator tests. The separate BlueZ test needs a radio.
+      - name: Check real-time delays and subscription recovery
+        run: cargo test --locked --bin matter-gw native::runner::workflow_tests -- --ignored --test-threads=3
+
+      - name: Exercise the release binary against the simulated accessory
+        run: |
+          cargo build --locked --release
+          ./target/release/matter-gw check
+
+      - name: Check dashboard layouts with JavaScript disabled
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          python="$RUNNER_TEMP/ui/bin/python"
+          "$python" -m pip install --only-binary=:all: playwright==1.66.1
+          "$python" -m playwright install --only-shell chromium
+          "$python" tests/dashboard_layout.py

@@ -1,0 +1,109 @@
+/* Keep the artwork in its own column, away from text even at high zoom. */
+.overview{
+  display:flex;align-items:center;overflow:hidden;border-radius:var(--radius);
+  background:var(--paper);border:1px solid var(--banner);
+  box-shadow:inset 0 0 24px color-mix(in srgb,var(--flare) 7%,transparent),
+    0 0 18px color-mix(in srgb,var(--flare) 10%,transparent)
+}
+.horizon{flex:none;display:block;align-self:end;width:32%;height:auto;pointer-events:none}
+.overview-copy,.overview-stats{display:flex;align-items:center;flex:1;min-width:0}
+.overview-copy{padding:1.25rem 0 1.25rem clamp(1rem,2vw,1.75rem);gap:1rem}
+.overview-copy h2,.overview-stats>*{color:var(--ink);font-size:clamp(1.2rem,1.75vw,1.52rem);font-weight:640;letter-spacing:-.02em;line-height:1.3}
+.overview-copy h2{flex:0 0 29%}
+.overview-stats>*{flex:1;border-left:1px solid var(--line);padding-inline:clamp(1rem,2vw,1.85rem) .4rem}
+.overview-copy span{display:flex;align-items:center;gap:.55rem;font:600 .9rem/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--accent);margin-bottom:.42rem}
+.overview-stats svg{width:1.14rem;height:1.14rem;filter:var(--stroke-glow)}
+.overview .intro{color:var(--muted);font-size:1rem}
+.inventory>.heading{margin-bottom:.9rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,21.25rem),1fr));gap:var(--gap)}
+.device{display:flex;flex-direction:column;padding:1.2rem 1.3rem 0}
+/* Align names, readings and actions when a longer name wraps in a row. */
+@supports(grid-template-rows:subgrid){
+  .device{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0}
+  .device .top{align-self:start}
+}
+.device:focus-within,.device:hover{border-color:var(--card-hover);box-shadow:0 0 19px color-mix(in srgb,var(--beam) 14%,transparent)}
+.device .top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.22rem .78rem}
+.device .icon{grid-column:1;grid-row:1/3;align-self:start;width:2.85rem;height:2.85rem}
+.device .identity{display:contents}
+.device .identity h3{grid-column:2;grid-row:1;font-weight:680;font-size:1.22rem;line-height:1.25;text-wrap:pretty}
+.device .identity a{font-weight:inherit}
+.device .identity small{grid-column:2/-1;grid-row:2}
+.device .status{grid-column:3;grid-row:1;align-self:start;margin-top:.1rem}
+.device .metrics{flex:1;margin:1.15rem 0;align-content:start}
+.metric .latest{color:var(--ok);font-weight:550}
+.metrics{display:flex;align-items:stretch;flex-wrap:wrap;gap:1rem}
+.metric{display:flex;flex:1 1 6.25rem;flex-direction:column;gap:.18rem;min-width:0}
+.metric small{display:flex;align-items:center;gap:.35rem;line-height:1.45}
+.metric small svg{width:1.1rem;height:1.1rem}
+.metric+.metric{border-left:1px solid var(--line);padding-left:1.15rem}
+.metric strong,.outlet strong{font-size:1.72rem;font-weight:640;display:block;line-height:1.25}
+.metric .press,.metric .detail{font-size:1.15rem;line-height:1.4}
+.metric .sense::first-letter,.metric .detail::first-letter{text-transform:uppercase}
+.metric .sense{font-size:1.52rem}
+.offline .metrics,.outlet>small,.metrics>span{color:var(--muted)}
+.cached,.countdown{flex:1 0 100%}
+.countdown{color:var(--accent);background:var(--tint);padding:.43rem .7rem;border-radius:.4rem}
+.outlet{flex:1 1 100%;flex-wrap:wrap;justify-content:space-between;gap:.6rem}
+.outlet>div{min-width:0}
+.outlet strong{font-size:1.52rem;margin-top:.15rem}
+.outlet form{display:flex;padding:.2rem;gap:.15rem;background:var(--field);border:1px solid var(--control);border-radius:.65rem}
+.outlet button{flex:1;min-width:4.1rem;padding:.5rem .85rem;min-height:2.75rem;border-radius:.4rem}
+.outlet button[aria-pressed=true]{background:var(--ink);color:var(--primary-text)}
+.outlet button[value=on][aria-pressed=true]{background:var(--primary);box-shadow:var(--primary-glow)}
+.foot,.foot small,.foot a{display:flex;align-items:center;gap:.45rem}
+.foot{justify-content:space-between;gap:.75rem;border-top:1px solid var(--line);min-height:3.15rem}
+.foot a{font-size:.94rem;line-height:1.5;font-weight:620;white-space:nowrap;min-height:2.75rem}
+.foot svg{width:1.05rem;height:1.05rem;flex:none}
+.home-lower{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:1.5rem}
+.home-lower>section+section{margin-top:0}
+@media(max-width:76rem){
+  .device .top{column-gap:.6rem}
+  .device .identity h3{font-size:1.15rem}
+  .device .icon{width:2.5rem;height:2.5rem}
+  .device .metric+.metric{padding-left:.8rem}
+  .device .metric strong{font-size:1.42rem}
+  .device .metric .press,.device .metric .detail{font-size:1.06rem}
+}
+@media(max-width:23rem){
+  .device .outlet form{flex:auto}
+  .device .metrics{gap:.6rem}
+  .device .metric+.metric{padding-left:.6rem;flex-basis:6.85rem}
+  .device .metric .press,.device .metric .detail{font-size:1rem}
+  .device .top{grid-template-columns:minmax(0,1fr) auto}
+  .device .icon{display:none}
+  .device .identity h3{grid-column:1/-1}
+  .device .status{grid-column:2;grid-row:2;justify-self:end}
+  .device .identity small{grid-column:1}
+}
+@media(max-width:73rem){
+  .device{padding:1.12rem 1.06rem 0}
+}
+@media(max-width:66rem){
+  .home-lower{grid-template-columns:minmax(0,1fr)}
+  .home-lower>section+section{margin-top:.6rem}
+  .horizon{width:28%}
+}
+@media(max-width:54rem){
+  .horizon{display:none}
+  .overview-copy h2{flex-basis:30%}
+}
+@media(max-width:45rem){
+  .device{padding:1.1rem 1.15rem 0}
+  .device .metrics{margin:1rem 0}
+  .overview{display:grid;grid-template-columns:1fr 46%}
+  .overview-copy{display:contents}
+  .overview-copy h2{padding:1rem 0 .95rem 1.1rem;font-size:1.3rem}
+  .horizon{display:block;grid-column:2;grid-row:1;width:100%;max-width:17rem;justify-self:end}
+  .overview-stats,.overview .intro{border-top:1px solid var(--line);grid-column:1/-1;padding:.86rem 1.1rem}
+  .overview-stats>*{padding:0 0 0 1rem;font-size:1.09rem}
+  .overview-stats>:first-child{padding-left:0;border:0}
+  .overview-copy span{font-size:.875rem;letter-spacing:.04em;margin-bottom:.2rem}
+}
+@media(max-width:23.5rem){
+  .device{padding:1rem 1rem 0}
+  .overview-copy h2{font-size:1.18rem;padding-left:.92rem}
+  .overview-stats{padding-inline:.92rem}
+  .overview-stats>*{font-size:1rem;padding-left:.75rem}
+  .metric+.metric{padding-left:.7rem}
+}

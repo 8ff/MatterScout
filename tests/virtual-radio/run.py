@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Test a local MatterScout image with isolated Thread radios and disposable state."""
+
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import tempfile
+import time
+from http.client import parse_headers
+from pathlib import Path
+from urllib.parse import urlencode
+
+SOURCE = Path(__file__).resolve().parent
+OUTPUT = SOURCE.parents[1] / "target" / "virtual-radio"
+CLI = "/usr/local/bin/matterscout"
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def podman(*args, data=b""):
+    # Keep credentials on stdin. Never print container logs or response bodies.
+    return subprocess.run(
+        ["podman", "--remote=false", *args], input=data, capture_output=True,
+        timeout=90, check=True,
+    ).stdout
+
+
+@contextlib.contextmanager
+def boot(image, command, state):
+    # Only this fixture gets the virtual UART. No USB, D-Bus or port publishing.
+    flags = [
+        "--pull=never", "--network=none", "--http-proxy=false", "--workdir=/work",
+        "--security-opt=no-new-privileges", "--cap-add=NET_ADMIN,NET_RAW",
+        "--device=/dev/net/tun", "--sysctl=net.ipv6.conf.all.forwarding=1",
+        "--label=io.matterscout.qa=virtual-radio", "--entrypoint=/qa/simulate",
+        "--volume", f"{OUTPUT / 'bin'}:/qa:ro", "--volume", f"{state}:/work/state",
+        "--volume", f"{state / 'otbr'}:/data",
+    ]
+    cid = podman("create", *flags, image, *command).decode().strip()
+    require(re.fullmatch("[a-f0-9]{64}", cid), "Podman did not return a container ID")
+    try:
+        config = json.loads(podman("container", "inspect", cid))[0]["HostConfig"]
+        require(config["NetworkMode"] == "none" and not config["PortBindings"],
+                "Expected a private network without published ports")
+        podman("start", cid)
+        yield cid
+    finally:
+        podman("rm", "--force", "--time=10", cid)
+
+
+def inside(cid, *args, data=b""):
+    return podman("exec", "-i", cid, "timeout", "8", *args, data=data)
+
+
+def wait_for(cid, what, probe, seconds=90):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            result = probe()
+            if result:
+                return result
+        except subprocess.CalledProcessError as error:
+            # A refused connection during startup is normal. Check Podman only
+            # if the exec failed to launch or exited with the container.
+            if error.returncode != 1:
+                running = podman("container", "inspect", "--format", "{{.State.Running}}", cid)
+                require(running.strip() == b"true", f"Container exited while waiting for {what}")
+        time.sleep(2)
+    raise RuntimeError(f"Timed out waiting for {what}")
+
+
+def dashboard(cid, *, login=None, cookie=None):
+    # Connect from inside the private network with the production Host header.
+    headers = ["Host: 127.0.0.1:5580", "Connection: close"]
+    body = b""
+    if login:
+        body = urlencode(login).encode()
+        headers.extend(["Origin: http://127.0.0.1:5580",
+                        "Content-Type: application/x-www-form-urlencoded",
+                        f"Content-Length: {len(body)}"])
+    if cookie:
+        headers.append(f"Cookie: {cookie}")
+    route = "POST /login" if login else "GET /"
+    message = "\r\n".join([f"{route} HTTP/1.1", *headers, "", ""]).encode() + body
+    raw = inside(cid, "bash", "-ec", "exec 3<>/dev/tcp/10.0.2.100/5580; cat >&3; cat <&3",
+                 data=message)
+    result = io.BytesIO(raw)
+    status = result.readline().split()
+    require(len(status) >= 2, "Missing dashboard HTTP response")
+    return int(status[1]), parse_headers(result), result.read()
+
+
+def sign_in(cid):
+    status, headers, page = wait_for(cid, "dashboard", lambda: dashboard(cid), 130)
+    csrf = re.search(rb'name="csrf" value="([0-9a-f]{32})"', page)
+    require(status == 200 and headers.get("Cache-Control") == "no-store" and csrf
+            and b'id="login-code"' in page, "Expected the sign-in form")
+    prompt = inside(cid, CLI, "auth", "login")
+    code = re.search(rb"(?m)^    ([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})$", prompt)
+    require(code, "Missing single-use sign-in code")
+    fields = {"csrf": csrf[1], "code": code[1], "next": "/"}
+    status, headers, _ = dashboard(cid, login=fields)
+    cookie = headers.get("Set-Cookie", "")
+    require(status == 303 and headers.get("Location") == "/" and "HttpOnly" in cookie
+            and "SameSite=Strict" in cookie, "Dashboard sign-in failed")
+    return cookie.split(";", 1)[0]
+
+
+def ot(cid, *command):
+    lines = inside(cid, "ot-ctl", *command).splitlines()
+    require(lines and lines[-1] == b"Done", "OTBR query failed")
+    return b"\n".join(lines[:-1])
+
+
+def join_peer(cid):
+    # A fresh name rules out an old SRP lease after a restart.
+    suffix = secrets.token_hex(8)
+    podman("exec", "--detach", cid, "/qa/simulate", "peer", suffix)
+    name = f"{suffix}-0000000000000002._matter._tcp.".encode()
+    wait_for(cid, "new SRP registration",
+             lambda: name in ot(cid, "srp", "server", "service").lower())
+    require(re.search(rb"node\s+2\s+registered", inside(cid, CLI, "registrations")),
+            "MatterScout did not discover the simulated service")
+    require(re.search(rb"[a-fA-F0-9]{16}", ot(cid, "neighbor", "table")),
+            "Simulated child missing from the neighbor table")
+    ot(cid, "meshdiag", "topology", "ip6-addrs", "children")
+
+
+def exercise(cid, state):
+    cookie = sign_in(cid)
+    require(not os.path.lexists(state / ".starting"), "First-start marker was not cleared")
+    status = inside(cid, "bash", "-ec", f"exec {CLI} status 2>&1")
+    require(b"leader" in status and b"offline" not in status.lower(),
+            "Expected a live controller and Thread leader")
+    print("  Signed in and confirmed Thread attachment.", flush=True)
+    join_peer(cid)
+    print("  Verified the simulated child and its SRP registration.", flush=True)
+
+    def online():
+        code, _, page = dashboard(cid, cookie=cookie)
+        return code == 200 and b'class="device health online"' in page
+
+    wait_for(cid, "a successful dashboard radio health check", online)
+    print("  Dashboard reports a healthy radio.", flush=True)
+    native = state / "native"
+    require(stat.S_ISDIR(native.lstat().st_mode) and (native / "controller.sock").is_socket(),
+            "Missing controller socket")
+    identity = native / "identity.bin"
+    info = identity.lstat()
+    require(stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_uid == os.getuid() and info.st_size > 0,
+            "Expected a private owner-only controller identity")
+    dataset = ot(cid, "dataset", "active", "-x")
+    require(re.fullmatch(rb"[a-fA-F0-9]{2,508}", dataset), "Missing active Thread dataset")
+    return hashlib.sha256(dataset).digest(), hashlib.sha256(identity.read_bytes()).digest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", help="Trusted local tag or ID, e.g. localhost/matterscout:test")
+    args = parser.parse_args()
+    require(os.getuid() != 0 and os.geteuid() != 0, "Run as a regular Linux user")
+    require(not args.image.startswith("-"), "Expected a local image name")
+    os.umask(0o077)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    os.environ["TMPDIR"] = str(OUTPUT)
+    for key in ("CONTAINER_HOST", "CONTAINER_CONNECTION"):
+        os.environ.pop(key, None)
+    try:
+        image = json.loads(podman("image", "inspect", args.image))[0]
+    except subprocess.CalledProcessError:
+        message = "Cannot inspect the local image. Check the tag and rootless Podman."
+        raise RuntimeError(message) from None
+    config = image["Config"]
+    command = (config.get("Entrypoint") or []) + (config.get("Cmd") or [])
+    require(command == ["/usr/local/bin/matterscout-entrypoint", "container-start"],
+            "Expected the packaged MatterScout image")
+    log = OUTPUT / "build.log"
+    print("Preparing virtual radios. See target/virtual-radio/build.log", flush=True)
+    with log.open("wb") as output:
+        build = subprocess.run(["bash", SOURCE / "build.sh"], stdout=output, stderr=output)
+    require(build.returncode == 0, f"Could not build virtual radios. See {log}")
+
+    with tempfile.TemporaryDirectory(dir=OUTPUT) as root:
+        state = Path(root) / "state"
+        (state / "otbr").mkdir(mode=0o700, parents=True)
+        (state / ".starting").mkdir(mode=0o700)
+        print("First boot with the installer's marker", flush=True)
+        with boot(image["Id"], command, state) as cid:
+            before = exercise(cid, state)
+        print("Replacement container with the same state", flush=True)
+        with boot(image["Id"], command, state) as cid:
+            after = exercise(cid, state)
+        require(before == after, "Thread dataset or controller identity changed on restart")
+
+        print("Checking refusal to replace a missing installation", flush=True)
+        empty = Path(root) / "unmarked"
+        (empty / "otbr").mkdir(mode=0o700, parents=True)
+        with boot(image["Id"], command, empty) as cid:
+            require(podman("wait", cid).strip() == b"78", "Expected a configuration error")
+        require(list(empty.iterdir()) == [empty / "otbr"] and not any((empty / "otbr").iterdir()),
+                "Unexpected data created in an unmarked directory")
+    print("Passed. Thread dataset and controller identity preserved. Temporary state removed.")
+
+
+if __name__ == "__main__":
+    def interrupted(number, frame):
+        raise SystemExit(128 + number)
+
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGHUP, interrupted)
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        message = f"Podman {error.cmd[2]} failed with exit code {error.returncode}."
+        raise SystemExit(message) from None
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"Podman {error.cmd[2]} timed out.") from None
+    except (OSError, RuntimeError) as error:
+        raise SystemExit(f"Virtual radio test failed. {error}") from None

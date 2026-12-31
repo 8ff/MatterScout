@@ -1,0 +1,50 @@
+name: Bug report
+description: Describe a reproducible problem with the gateway, a device or a rule.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For an unrecognized device or a missing control, choose **Device support request**.
+
+        **This issue is public.** Keep setup codes, QR photos, private links, webhooks, household names and network details out of it. See `SECURITY.md` for private reports.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part is affected?
+      options:
+        - Build or simulator
+        - Installation, Podman or service
+        - Pairing or device control
+        - Thread network or map
+        - Dashboard
+        - Rules or notifications
+        - Agent access or MCP
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MatterScout version or commit
+      description: Use `~/.local/bin/matterscout --version` with a running package, `./target/release/matter-gw --version` for a native build, or give the release or short commit ID.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include Linux distribution, CPU architecture, relevant hardware and firmware. Omit serial numbers and radio addresses.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Use fictional names for any rules. Say if this happens in the simulator or on physical devices.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior
+      description: A short redacted error is more useful than a full log. Never attach a state directory or backup.
+    validations:
+      required: true

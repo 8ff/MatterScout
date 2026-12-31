@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Rootless host launcher. The gateway, OTBR and their private bus live in the
+# same container. Only the filtered BlueZ socket crosses the host boundary.
+set -euo pipefail
+umask 077
+unset CONTAINER_HOST CONTAINER_CONNECTION GLOBIGNORE
+
+fail() { printf 'MatterScout: %s\n' "$1" >&2; exit 1; }
+usage() {
+    cat <<'HELP'
+Usage: matterscout COMMAND [OPTIONS]
+
+  start         Run the gateway in the foreground (normally handled by systemd)
+  update        Install the latest stable GitHub release, or just check with --check
+  --version     Show the installed version, even when the gateway is stopped
+  ready         Exit successfully when the dashboard can accept a sign-in
+  status        Check Thread and connected devices
+  login         Request a dashboard sign-in code
+  invite        Create a one-time link for a trusted agent
+  auth          Manage browser and agent access
+  mcp           Serve local MCP over standard input and output
+  pair          Add a nearby Matter-over-Thread device
+  nodes         List paired devices
+  read          Read a node's current values
+  refresh       Rediscover a paired device's endpoints
+  watch         Follow reports, optionally for a single node
+  power         Control an outlet and verify its state
+  rule          List, preview or configure rules
+  registrations List Thread service registrations
+  scan          Listen for nearby Matter Bluetooth advertisements
+
+Open http://127.0.0.1:5580/ after startup. Use COMMAND --help for gateway options.
+HELP
+}
+
+case ${1:-help} in
+    help|-h|--help) usage; exit 0 ;;
+    update)
+        (( $# <= 2 )) || fail 'Usage: matterscout update [--check]'
+        case ${2-} in
+            -h|--help)
+                cat <<'HELP'
+Usage: matterscout update [--check]
+
+Check GitHub for the latest stable Linux release. With --check, only report
+availability. Otherwise verify and install a newer version. Back up first.
+A running gateway restarts briefly. A stopped gateway stays stopped.
+HELP
+                exit 0 ;;
+            --check) ;;
+            *) (( $# == 1 )) || fail 'Usage: matterscout update [--check]' ;;
+        esac ;;
+    login|invite) set -- auth "$@" ;;
+    start|cleanup-stopped|ready|--version) (( $# == 1 )) || fail "Usage: matterscout $1" ;;
+    status|auth|mcp|pair|nodes|read|refresh|watch|power|rule|registrations|scan) ;;
+    *) usage >&2; exit 2 ;;
+esac
+if [[ $1 == ready ]]; then exec >/dev/null 2>&1; fi
+
+(( EUID != 0 )) || fail 'Use the regular Linux account that installed MatterScout.'
+base=$HOME/.local/share/matterscout
+runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
+[[ -d $base && ! -L $base && -O $base ]] || fail 'Missing or invalid installation directory.'
+# Keep the installation pin stable across inspection and cleanup. Neither an
+# upgrade nor a second launcher may sweep a container that is about to start.
+if [[ $1 == start || $1 == cleanup-stopped ]]; then
+    exec 9<"$base"
+    flock -n 9 || fail 'Another launcher is already running.'
+fi
+pin=$base/image-id
+[[ -f $pin && ! -L $pin && -O $pin ]] || fail 'Install the local gateway image first.'
+image=$(<"$pin")
+image=${image#sha256:}
+[[ $image =~ ^[0-9a-f]{64}$ ]] || fail 'Invalid pinned image ID. Reinstall the gateway image.'
+
+# Never let an inherited remote connection target a different host.
+local_podman() { timeout -k 2s 12s podman --remote=false "$@"; }
+
+# An update belongs to the host, outside the container it may replace.
+if [[ $1 == update || $1 == --version ]]; then
+    version=$(local_podman image inspect --format '{{ index .Labels "org.opencontainers.image.version" }}' "$image") ||
+        fail 'Cannot inspect the installed image. Reinstall from a trusted release.'
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'Unknown image version. Check the installed package.'
+    if [[ $1 == --version ]]; then printf 'MatterScout %s\n' "$version"; exit 0; fi
+    receipt=$base/installed.sha256
+    files=("$HOME/.local/bin/matterscout" "$HOME/.config/systemd/user/matterscout.service" "$pin" "$base/update.py")
+    for file in "${files[@]}" "$receipt"; do
+        [[ -f $file && -O $file && ! -L $file ]] || fail 'Incomplete installation. Reinstall from a trusted release.'
+    done
+    sha256sum -- "${files[@]}" | cmp -s - "$receipt" ||
+        fail 'The installed files were edited. Review them before updating.'
+    exec python3 -I "$base/update.py" "$version" "$image" "${@:2}"
+fi
+
+[[ -d $runtime && -O $runtime ]] || fail 'Log in as the gateway user to start a user session.'
+base=$(realpath -e -- "$base")
+runtime=$(realpath -e -- "$runtime")
+state=$base/state
+[[ $base$runtime != *:* ]] || fail 'The data and runtime paths cannot contain a colon.'
+
+# Inspect by name only for discovery. Always act on the exact verified ID.
+# The final argument optionally binds the check to this launch's proxy.
+container_id() {
+    local_podman container inspect "$1" | python3 -I -c '
+import json, os, re, sys
+state, runtime, image, want, instance = sys.argv[1:]
+try:
+    info, = json.load(sys.stdin)
+    cid = info["Id"]
+    labels = info["Config"]["Labels"]
+    launch = labels["io.matterscout.instance"]
+    binds = {m["Destination"]: (m["Source"], m["RW"])
+             for m in info["Mounts"] if m["Type"] == "bind"}
+    ok = (info["Name"] == "matterscout"
+          and re.fullmatch("[0-9a-f]{64}", cid)
+          and info["Image"].removeprefix("sha256:") == image
+          and labels["io.matterscout.managed"] == "1"
+          and re.fullmatch(r"matterscout\.[a-zA-Z0-9]{8}", launch)
+          and (not instance or launch == instance)
+          and info["State"]["Running"] is (want == "running")
+          and not info["State"].get("Paused")
+          and not info["State"].get("Restarting")
+          and info["HostConfig"]["PortBindings"] ==
+              {"5580/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5580"}]}
+          and info["HostConfig"]["NetworkMode"].split(":")[0] == "slirp4netns"
+          and binds == {"/work/state": (state, True),
+                        "/data": (state + "/otbr", True),
+                        "/host/bluez": (os.path.join(runtime, launch, "bluez"), False)})
+except (ValueError, KeyError, TypeError, AttributeError):
+    ok = False
+if not ok:
+    sys.exit(1)
+print(cid)
+' "$state" "$runtime" "$image" "$2" "${3:-}"
+}
+
+if [[ $1 != start && $1 != cleanup-stopped ]]; then
+    cid=$(container_id matterscout running) || fail 'No matching gateway is running. Check systemctl --user status matterscout.service.'
+    if [[ $1 == ready ]]; then
+        # Check the same unauthenticated page a new browser sees. No redirects,
+        # proxies, session cookies or one-time codes are involved.
+        exec python3 -I -c '
+import http.client, sys
+conn = http.client.HTTPConnection("127.0.0.1", 5580, timeout=2)
+try:
+    conn.request("GET", "/")
+    response = conn.getresponse()
+    sys.exit(0 if response.status == 200 and b"id=\"login-code\"" in response.read(262144) else 1)
+except (OSError, http.client.HTTPException):
+    sys.exit(1)
+'
+    fi
+    if [[ -e $state/.starting || -L $state/.starting ]]; then
+        fail 'First start is still in progress. Wait for the gateway to finish before running commands.'
+    fi
+    args=(-i)
+    if [[ -t 0 && -t 1 && ( $1 == pair || $1 == watch || ( $1 == auth && ${2:-} == set-key ) ) ]]; then
+        args+=(-t)
+    fi
+    # Never allocate a TTY or print a banner on the MCP transport.
+    exec podman --remote=false exec "${args[@]}" --workdir /work "$cid" /usr/local/bin/matterscout "$@"
+fi
+
+# Only the installer can authorize a first start. Never recreate missing
+# directories after a failed mount, partial restore or deleted installation.
+if [[ $1 == start ]]; then
+    for dir in "$state" "$state/otbr"; do
+        if [[ ! -d $dir || -L $dir || ! -O $dir || $(stat -c %a -- "$dir") != 700 ]]; then
+            printf '%s\n' 'MatterScout: Missing or invalid state. Restore the matching state and otbr directories with owner-only access (0700).' >&2
+            exit 78
+        fi
+    done
+fi
+runtime_info=$(local_podman info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}')
+[[ $runtime_info == 'true crun' ]] ||
+    fail 'Start with rootless Podman and the crun runtime.'
+
+container_exists() {
+    local rc=0
+    local_podman container exists "$1" || rc=$?
+    (( rc <= 1 )) || fail 'Cannot determine the local container state.'
+    return "$rc"
+}
+if [[ $1 == start ]]; then
+    local_podman image exists "$image" || fail 'The pinned local image is missing. Run the installer again.'
+    if container_exists matter-gw-otbr; then
+        legacy_running=$(local_podman container inspect --format '{{.State.Running}}' matter-gw-otbr)
+        [[ $legacy_running == false ]] ||
+            fail 'Stop the existing matter-gw-otbr gateway before using this radio.'
+    fi
+fi
+if container_exists matterscout; then
+    previous=$(container_id matterscout stopped) ||
+        fail 'A gateway is running or the name matterscout belongs to another installation.'
+    # Ordinary rm refuses a running container even if it started in the interim.
+    local_podman rm --ignore "$previous" >/dev/null
+fi
+if [[ $1 == cleanup-stopped ]]; then exit 0; fi
+
+shopt -s nullglob
+radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
+(( ${#radios[@]} == 1 )) || fail 'Connect exactly one base SMLIGHT SLZB-07.'
+radio=${radios[0]}
+for dev in "$radio" /dev/net/tun; do
+    [[ -c $dev && -r $dev && -w $dev ]] || fail 'Check read/write access to the SLZB-07 and /dev/net/tun.'
+done
+
+thread=$state/otbr/thread
+if [[ -e $thread || -L $thread ]]; then
+    [[ -d $thread && ! -L $thread && -O $thread && -r $thread && -x $thread ]] ||
+        fail 'Invalid Thread settings directory.'
+fi
+
+run_dir=$(mktemp -d "$runtime/matterscout.XXXXXXXX")
+socket=$run_dir/bluez
+created=
+owned=
+proxy=
+attached=
+# Called indirectly by the EXIT trap, including on a systemd stop.
+# shellcheck disable=SC2317
+cleanup() {
+    local rc=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    set +e
+    if [[ -n $owned ]]; then
+        timeout -k 2s 40s podman --remote=false stop --time 25 "$owned" >/dev/null
+        local_podman rm --ignore "$owned" >/dev/null || rc=1
+    elif [[ $created =~ ^[0-9a-f]{64}$ ]]; then
+        # Stop was requested during create/inspect. Only remove the verified,
+        # never-started container, without sending a signal to anything.
+        local stale
+        if stale=$(container_id "$created" stopped "${run_dir##*/}") && [[ $stale == "$created" ]]; then
+            local_podman rm --ignore "$stale" >/dev/null || rc=1
+        fi
+    fi
+    if [[ -n $attached ]]; then kill "$attached" 2>/dev/null; wait "$attached" 2>/dev/null; fi
+    if [[ -n $proxy ]]; then kill "$proxy" 2>/dev/null; wait "$proxy" 2>/dev/null; fi
+    if [[ -S $socket ]]; then unlink "$socket"; fi
+    rmdir -- "$run_dir"
+    exit "$rc"
+}
+trap 'cleanup' EXIT
+trap 'exit 0' INT TERM HUP
+
+# --fd=1 writes one byte on readiness and exits if this launcher disappears.
+coproc BLUEZ { exec xdg-dbus-proxy --fd=1 unix:path=/run/dbus/system_bus_socket "$socket" --filter --talk=org.bluez; }
+proxy=$!
+if [[ ! -v BLUEZ[0] ]] || ! IFS= read -r -n1 -d '' -t 6 -u "${BLUEZ[0]}" _ || [[ ! -S $socket ]]; then
+    fail 'Could not start the private BlueZ proxy.'
+fi
+
+created=$(local_podman create --name matterscout --pull=never --http-proxy=false \
+    --label io.matterscout.managed=1 --label "io.matterscout.instance=${run_dir##*/}" \
+    --network=slirp4netns:cidr=10.0.2.0/24,enable_ipv6=true,port_handler=slirp4netns \
+    --publish 127.0.0.1:5580:5580 --workdir /work \
+    --cap-add NET_ADMIN,NET_RAW --sysctl net.ipv6.conf.all.forwarding=1 \
+    --group-add keep-groups --device "$radio:/dev/slzb07" --device /dev/net/tun \
+    --volume "$state:/work/state" --volume "$state/otbr:/data" --volume "$socket:/host/bluez:ro" \
+    "$image")
+[[ $created =~ ^[0-9a-f]{64}$ ]] || fail 'Podman did not return a full container ID.'
+checked=$(container_id "$created" stopped "${run_dir##*/}") || fail 'Could not verify the created container.'
+[[ $checked == "$created" ]] || fail 'Unexpected container ID.'
+owned=$checked
+kill -0 "$proxy" 2>/dev/null || fail 'Bluetooth proxy stopped during startup.'
+podman --remote=false start --attach --sig-proxy=false "$owned" &
+attached=$!
+rc=0
+wait -n -p done_pid "$attached" "$proxy" || rc=$?
+if [[ ${done_pid:-} == "$proxy" ]]; then
+    proxy=
+    fail 'Bluetooth proxy exited unexpectedly.'
+fi
+attached=
+exit "$rc"

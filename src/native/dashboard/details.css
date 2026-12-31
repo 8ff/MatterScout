@@ -1,0 +1,158 @@
+/* One pairing surface for manual entry, photo upload and status. */
+.setup-flow{max-width:60rem;margin-inline:auto}
+.setup-sheet{display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);padding:0;overflow:hidden}
+.setup-guide,.setup-panel{
+  min-width:0;display:flex;flex-direction:column;justify-content:center;
+  padding:clamp(1.5rem,3.5vw,2.6rem);
+}
+.setup-guide{background:var(--guide)}
+.setup-art{display:grid;grid-template-columns:1fr .9fr 1fr;align-items:center;max-width:16rem;margin:0 auto 1.6rem;width:100%}
+.setup-art svg{display:block;width:100%;height:auto}
+.setup-radio{color:var(--accent);filter:var(--stroke-glow)}
+.setup-guide h3,.setup-result h3{font-size:clamp(1.3rem,2vw,1.65rem);letter-spacing:-.035em;text-wrap:balance}
+.setup-guide p,.setup-result p{margin-top:.65rem;font-size:1rem;line-height:1.55}
+.setup-flow summary,.setup-update a,.detail-settings a,.detail-tools button{display:flex;align-items:center;gap:.55rem;min-height:2.75rem}
+.setup-flow summary{list-style:none;color:var(--accent);cursor:pointer;font-size:.9rem;font-weight:650}
+.setup-flow summary::-webkit-details-marker{display:none}
+.setup-flow summary::after{
+  content:"";display:block;flex:none;width:.45rem;height:.45rem;transform:translateY(-.12rem) rotate(45deg);
+  border-right:1.7px solid;border-bottom:1.7px solid;
+}
+.setup-flow details[open]>summary::after{transform:translateY(.12rem) rotate(225deg)}
+.setup-flow summary:hover{text-decoration:underline;text-underline-offset:.2em}
+.setup-help{margin-top:.55rem}
+.setup-help summary{width:fit-content}
+.setup-help p{font-size:.94rem;margin:.25rem 0 .75rem}
+.setup-panel form.edit,.setup-panel label{margin:0}
+.setup-manual label{font-size:1.12rem;letter-spacing:-.02em}
+.setup-panel input{margin:.3rem 0;min-height:3.25rem}
+.setup-manual input{font-family:ui-monospace,monospace}
+.setup-manual input::placeholder{font-family:system-ui,sans-serif;letter-spacing:normal}
+.setup-panel small,.detail-grid small{line-height:1.5}
+.setup-panel .row,.setup-result .row,.detail-settings .row{gap:.6rem 1.3rem;flex-wrap:wrap}
+.setup-panel .row a,.setup-result .row a{display:flex;align-items:center;min-height:2.8rem}
+.setup-photo{border-top:1px solid var(--line);margin-top:1.65rem;padding-top:1rem}
+.setup-photo summary::after{margin-left:auto;margin-right:.3rem}
+.setup-photo form.edit{margin-top:.65rem}
+.setup-photo input{font-size:.9rem;min-height:auto;padding:.4rem}
+.setup-photo input::file-selector-button{
+  border:0;border-radius:.5rem;padding:.65rem;font:inherit;font-weight:600;margin-right:.6rem;
+  color:var(--accent);background:var(--tint);cursor:pointer;
+}
+.setup-note{margin:1rem auto 0;color:var(--muted);font-size:.9rem;text-align:center;line-height:1.55;text-wrap:balance}
+
+/* Each step corresponds to a reported phase, independent of elapsed time. */
+.setup-time{font-size:1.05rem;font-weight:650;letter-spacing:-.02em}
+.setup-steps{list-style:none;margin:1rem 0;padding:0;color:var(--muted);font-size:.96rem}
+.setup-steps li{display:flex;align-items:center;gap:.8rem;padding:.48rem 0}
+.setup-steps span{
+  flex:none;display:grid;place-items:center;width:1.65rem;height:1.65rem;background:var(--bg);
+  border:1px solid var(--line);border-radius:50%;font-weight:600;font-size:.9rem;
+}
+.setup-steps .setup-done span{color:var(--ok);background:var(--ok-tint);border-color:transparent}
+.setup-steps svg,.setup-update svg,.detail-settings a svg,.detail-tools svg{width:1.12rem;height:1.12rem}
+.setup-steps [aria-current]{font-weight:650;color:var(--ink)}
+.setup-steps [aria-current] span{color:var(--primary-text);background:var(--primary);border-color:var(--accent);box-shadow:var(--primary-glow)}
+.setup-update{border-top:1px solid var(--line);padding-top:.65rem;display:flex;align-items:center;justify-content:space-between;gap:.2rem .85rem;flex-wrap:wrap;font-size:.9rem}
+.setup-result{max-width:33rem;margin:auto;text-align:center;padding:clamp(1.5rem,4vw,3rem)}
+.setup-badge{width:7rem;height:7rem;margin:0 auto 1.4rem;position:relative;display:grid;place-items:center;background:var(--ok-tint);border-radius:50%}
+.setup-badge span{display:grid;place-items:center;position:absolute;bottom:0;right:0;width:2.35rem;height:2.35rem;border:3px solid var(--paper);border-radius:50%;background:var(--ok);color:var(--paper)}
+.setup-badge .setup-clock{background:var(--warn-tint);color:var(--warn)}
+.setup-result p+p{color:var(--muted);text-wrap:balance}
+.setup-result .row{justify-content:center;margin-top:1.4rem}
+
+/* Readings and controls come first on a phone. */
+.detail-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.detail-grid article{min-width:0;padding:clamp(1.25rem,2.3vw,1.8rem)}
+.detail-reports:only-child{grid-column:1/-1}
+.detail-profile{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:1rem;margin-bottom:1.35rem}
+.detail-name h3,.detail-settings h3{font-size:1.35rem;letter-spacing:-.03em;margin:.18rem 0}
+.detail-art{display:grid;place-items:center;border-radius:var(--radius);width:4.5rem;height:4.5rem;background:var(--tint)}
+.detail-art svg{width:90%;height:90%}
+.climate .detail-art{background:var(--climate-tint)}
+.remote .detail-art{background:var(--remote-tint)}
+.motion .detail-art{background:var(--warn-tint)}
+.detail-heading{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:.2rem .6rem;margin:1.2rem 0 .7rem}
+.detail-heading h4{margin:0;font-size:1rem;font-weight:650;letter-spacing:-.015em}
+.detail-reports .metrics{margin:0;padding:1rem 1.2rem;background:var(--field);border-radius:.55rem}
+.detail-values{list-style:none;padding:0;font-size:1rem}
+.detail-values li{display:flex;align-items:center;justify-content:space-between;gap:.7rem;border-top:1px solid var(--line);padding:.55rem 0}
+.detail-values span::first-letter{text-transform:uppercase}
+.detail-values small{flex:none}
+.detail-tools{display:flex;flex-wrap:wrap;gap:.6rem;margin:1.3rem 0 .75rem}
+.detail-tools form{background:none;border:0;padding:0;flex:0 1 auto}
+.detail-tools button{width:100%;border:1px solid var(--control);padding:.5rem .9rem;justify-content:center;font-size:.94rem}
+.detail-tools form:first-child button{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.detail-tools button:hover{border-color:currentColor}
+.detail-support{margin-top:1.1rem;padding-top:1rem;border-top:1px solid var(--line)}
+.detail-support h4{font-size:1rem;margin-bottom:.4rem}
+.detail-support form{margin-top:.7rem}
+.detail-support button{max-width:100%;white-space:normal}
+.detail-support svg{flex:none}
+.report-page{max-width:50rem}
+.report-page .heading{flex-wrap:wrap;gap:.25rem 1rem}
+.report-page article{padding:clamp(1rem,3vw,2rem)}
+.report-page h3+p{margin-top:.55rem}
+.report-page .notice{margin:1rem 0 0}
+.report-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem;margin:1.25rem 0}
+.report-features>div{border-left:3px solid var(--accent);padding:.2rem .8rem;min-width:0}
+.report-features>div+div{border-color:var(--line)}
+.report-features dt{color:var(--muted);font-size:.92rem;font-weight:560}
+.report-features dd{margin:.22rem 0 0;font-weight:640;overflow-wrap:anywhere}
+.report-caption{display:flex;justify-content:space-between;align-items:center;gap:.3rem 1rem;flex-wrap:wrap}
+.report-page pre{
+  margin:.55rem 0 1.2rem;padding:1rem;color:var(--ink);background:var(--field);
+  border:1px solid var(--control);border-radius:.55rem;max-height:clamp(12rem,27vh,18rem);overflow:auto;
+  white-space:pre-wrap;overflow-wrap:anywhere;font-size:.94rem;line-height:1.55;
+}
+.report-page .row{gap:.55rem 1rem}
+.report-page .hint{border-top:1px solid var(--line);margin-top:1.15rem;padding-top:.95rem}
+.detail-settings>small{margin:.45rem 0 1rem}
+.detail-settings{scroll-margin-top:1rem}
+.detail-settings input{text-overflow:ellipsis}
+.detail-settings label span,.detail-buttons legend span{font-weight:400;color:var(--muted);font-size:.9rem}
+.detail-settings form.edit{gap:.52rem}
+.detail-settings a{font-size:.9rem;gap:.35rem}
+.detail-buttons{min-width:0;border:0;padding:0;margin:.7rem 0 0}
+.detail-buttons legend{padding:0;font-size:.98rem;font-weight:600;margin-bottom:.3rem}
+.detail-buttons a{display:inline;text-decoration:underline}
+.detail-buttons>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:0 .8rem}
+.detail-buttons label{min-width:0;font-size:.92rem}
+
+@media(max-width:52rem){
+  .setup-sheet,.detail-grid{grid-template-columns:minmax(0,1fr)}
+  .setup-flow{max-width:36rem}
+  .setup-guide{padding-bottom:1.15rem}
+  .setup-art{max-width:16rem;margin-bottom:1rem}
+  .setup-guide h3{font-size:1.3rem}
+  .setup-help{margin-top:.15rem}
+  .setup-photo{margin-top:1.2rem;padding-top:.6rem}
+}
+@media(max-width:30rem){
+  .setup-guide,.setup-panel,.detail-grid article{padding:1.12rem}
+  .setup-guide{padding-bottom:.85rem}
+  .setup-art{max-width:13rem;margin-bottom:.8rem}
+  .setup-guide h3{font-size:1.2rem}
+  .setup-guide p{font-size:.96rem;margin-top:.4rem}
+  .setup-manual label{font-size:1rem}
+  .setup-steps li{font-size:.94rem;padding:.4rem 0}
+  .setup-panel .row,.setup-result .row,.detail-settings .row{gap:.4rem .85rem}
+  .detail-profile{gap:.2rem .85rem;grid-template-columns:auto minmax(0,1fr)}
+  .detail-profile .status{grid-column:2;justify-self:start;margin-left:0}
+  .detail-art{width:4.15rem;height:4.15rem;grid-row:1/3}
+  .detail-name h3,.detail-settings h3{font-size:1.2rem}
+  .detail-reports .metrics{padding:.9rem}
+  .detail-tools{gap:.5rem}
+  .detail-tools form{flex:1 1 auto}
+  .detail-tools button{padding:.5rem .6rem}
+  .detail-support button{width:100%}
+}
+@media(max-width:23.4rem){
+  .detail-tools svg,.detail-settings a svg,.detail-support svg{display:none}
+  .detail-settings .primary{padding-inline:.75rem}
+  .detail-reports .outlet form{flex:auto}
+  .detail-reports .metric strong{font-size:1.28rem}
+  .detail-reports .metric .press,.detail-reports .metric .detail{font-size:.98rem}
+  .setup-update a svg{display:none}
+  .setup-update{gap:.1rem .45rem}
+}
