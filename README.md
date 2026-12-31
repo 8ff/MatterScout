@@ -24,13 +24,15 @@ docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 
 
 [Moving an existing gateway?](docs/operations.md#move-to-another-linux-host) Export a backup and stop the old gateway before moving the radio.
 
-Connect the radio and run the [installer](get.sh) as your regular Linux user with port 5580 free.
+Plug the SLZB-07 into the Linux computer that will run MatterScout. Run the [installer](get.sh) there without `sudo` and keep the terminal open.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway
 ```
 
-Use the setup code from the terminal to open the [dashboard](http://127.0.0.1:5580/) locally or [over SSH](docs/operations.md#remote-dashboard-and-mcp). Create a network or import your backup. The installer prints a sign-in code when the gateway is ready.
+1. When the terminal shows a **setup code**, open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). If your browser is on another computer, [open an SSH tunnel](docs/operations.md#remote-dashboard-and-mcp) first.
+2. Enter the code and choose **Start a new gateway** or **Import backup**.
+3. When the gateway is ready, the terminal prints a **second code**. Choose **Open dashboard** and enter this code to sign in.
 
 [Installation guide](docs/installation.md) · [Release downloads](https://github.com/8ff/MatterScout/releases) · [Build from source](docs/installation.md#build-and-test)
 

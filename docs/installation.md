@@ -19,7 +19,7 @@ The installer detects the architecture. On a Pi, check `dpkg --print-architectur
 
 **Moving a gateway?** [Export your backup and stop the original gateway](operations.md#move-to-another-linux-host) before moving its radio.
 
-Connect the radio and run this command in an interactive terminal as your regular user.
+Plug the SLZB-07 into the gateway computer. Run the installer there without `sudo` and keep the terminal open.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway
@@ -29,11 +29,11 @@ The [script](../get.sh) downloads the latest stable installer and checks it agai
 
 On Debian the installer can install missing packages with your approval. Without a supported radio on a fresh host, it serves the setup page only. Stop the setup page with Ctrl+C, connect the radio and rerun the installer.
 
-### After installation
+### Finish setup in your browser
 
-1. Leave the installer running. Open [the dashboard](http://127.0.0.1:5580/) on the host or [connect over SSH](operations.md#remote-dashboard-and-mcp). Enter the one-time **setup code** from the terminal.
-2. Choose **Start a new gateway** to create a Thread network, or [import your backup](operations.md#move-to-another-linux-host) to keep existing pairings.
-3. Wait for the installer to report that the gateway is ready. Use the **sign-in code** it prints to open **Devices** and [pair an accessory](dashboard.md#pair-a-device).
+1. Wait for the **setup code** to appear in the terminal. On the gateway, open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). To use a browser on another computer, [open an SSH tunnel](operations.md#remote-dashboard-and-mcp) first, then open the same address.
+2. Enter the setup code. Choose **Start a new gateway** to create a Thread network or [**Import backup**](operations.md#move-to-another-linux-host) to keep existing pairings.
+3. Once the gateway starts, the terminal prints a separate **sign-in code**. Choose **Open dashboard** and enter this second code. You can now [pair an accessory](dashboard.md#pair-a-device).
 
 Both codes expire after ten minutes. If setup was interrupted before you chose a network, rerun the installer. For a running gateway, request a new sign-in code with `~/.local/bin/matterscout login`.
 
@@ -63,7 +63,7 @@ gh attestation verify "matterscout-0.1.2-linux-$(dpkg --print-architecture).run"
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
 
-Run the verified installer without `sudo`, then [complete setup](#after-installation).
+Run the verified installer without `sudo`, then [complete setup](#finish-setup-in-your-browser).
 
 ```bash
 bash "matterscout-0.1.2-linux-$(dpkg --print-architecture).run"

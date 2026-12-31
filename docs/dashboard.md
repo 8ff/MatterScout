@@ -14,7 +14,7 @@ On an installed gateway, reconnect the original stick and check [serial permissi
 
 ## Sign in
 
-On a new [managed installation](installation.md), enter the **setup code** from the installer terminal. Choose **Start a new gateway** for a new home or [import your encrypted backup](operations.md#move-to-another-linux-host) to keep existing pairings. Once the service starts, the terminal prints a separate **sign-in code**.
+On a new gateway, use the installer’s **setup code** to [create a network or import a backup](installation.md#finish-setup-in-your-browser). Once the gateway starts, choose **Open dashboard** and sign in with the **second code** from the terminal.
 
 To add another browser, choose **Settings → Access → Browsers → Get a sign-in code** in a signed-in browser or request a code from the gateway terminal.
 

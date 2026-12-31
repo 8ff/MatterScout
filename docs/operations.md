@@ -61,13 +61,13 @@ Check the version and device subscriptions after startup. Reconnect persistent [
 
 ## Remote dashboard and MCP
 
-Run this on your computer with the gateway's SSH account and hostname. Keep the tunnel open while using MatterScout.
+If the installer is running over SSH, leave that session open. In a separate terminal on the computer with your browser, replace `operator@gateway.example` with your gateway’s SSH login and run this command.
 
 ```bash
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:5580:127.0.0.1:5580 operator@gateway.example
 ```
 
-Open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). Use the code from the installer for first setup or [request a sign-in code](dashboard.md#sign-in) for a running gateway. The same tunnel carries [MCP](agents.md) at `http://127.0.0.1:5580/mcp` with separate credentials.
+Keep the tunnel open and visit [http://127.0.0.1:5580/](http://127.0.0.1:5580/) in your browser. [Finish first-time setup](installation.md#finish-setup-in-your-browser) or [request a sign-in code](dashboard.md#sign-in) for a running gateway. The same tunnel carries [MCP](agents.md) at `http://127.0.0.1:5580/mcp` with separate credentials.
 
 Keep the service on loopback. In native mode, never forward port 8081. Its unauthenticated router API exposes Thread credentials.
 
