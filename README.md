@@ -11,7 +11,7 @@
 **1. Plug in the USB stick.**
 
 - **Computer** — [PC, Raspberry Pi or ROCK Pi S](docs/installation.md#quick-install) running 64-bit Linux with systemd
-- **USB stick** — [SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model with [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio)
+- **USB stick** — [SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model with OpenThread RCP firmware. [Flash a new stick](docs/installation.md#prepare-the-usb-radio)
 - **Pairing** — Built-in Bluetooth LE or a USB Bluetooth LE adapter
 
 **2. Install MatterScout on the PC or Pi.**

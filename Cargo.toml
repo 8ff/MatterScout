@@ -1,6 +1,6 @@
 [package]
 name = "matter-gw"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "MatterScout, a local Rust controller for Matter over Thread on Linux"
 repository = "https://github.com/8ff/MatterScout"
@@ -28,7 +28,7 @@ include = [
     "/docs/images/dashboard.png", "/docs/images/mesh.png",
     "/docs/images/rules.png", "/docs/images/support.png",
     "/deploy/image-cli", "/deploy/image-entrypoint", "/deploy/installer-header",
-    "/deploy/matterscout", "/deploy/update.py", "/deploy/matterscout.service", "/deploy/matter-gw.service",
+    "/deploy/matterscout", "/deploy/update.py", "/deploy/flash.py", "/deploy/matterscout.service", "/deploy/matter-gw.service",
     "/deploy/notices/COPYING.s6-overlay", "/deploy/notices/COPYING.s6-overlay-helpers",
     "/deploy/notices/COPYING.s6-rc", "/deploy/notices/COPYING.skarnet",
     "/deploy/notices/LICENSE.bearssl", "/deploy/notices/LICENSE.cJSON",

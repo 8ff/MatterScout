@@ -144,7 +144,18 @@ jobs:
           fi
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
           notes=(--generate-notes)
-          if [[ $tag == v0.1.3 ]]; then
+          if [[ $tag == v0.1.4 ]]; then
+            notes=()
+            cat > ../notes.md <<EOF
+          **Convert a base SMLIGHT SLZB-07 from Zigbee to Thread** with the managed Linux launcher.
+
+          - On a new host, [install without starting]($docs/docs/installation.md#install-without-starting). On an existing gateway, [update]($docs/docs/operations.md#update-an-installation) and stop the service.
+          - Run \`~/.local/bin/matterscout flash --check\` to identify the firmware without writing.
+          - Run \`~/.local/bin/matterscout flash\` to [convert a Zigbee stick]($docs/docs/installation.md#convert-a-zigbee-stick-to-thread). The command waits for confirmation, verifies the download and checks the new firmware after flashing.
+
+          **Flashing replaces Zigbee firmware.** A Zigbee network using this stick will lose its coordinator. Installers and automatic updates leave firmware alone. When moving a gateway, bring the original Thread stick.
+          EOF
+          elif [[ $tag == v0.1.3 ]]; then
             notes=()
             cat > ../notes.md <<EOF
           **Automatic updates for managed gateways** are now available in **Settings → Gateway**. Turn them on to check GitHub daily and install new stable releases. The gateway restarts briefly after an update. You can switch back to manual updates at any time.

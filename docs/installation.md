@@ -46,7 +46,7 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 ```bash
 (
   set -eu
-  version=0.1.3
+  version=0.1.4
   release="https://github.com/8ff/MatterScout/releases/download/v$version"
   file="matterscout-$version-linux-$(dpkg --print-architecture).run"
   mkdir "matterscout-$version"
@@ -57,18 +57,18 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 )
 ```
 
-Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.3`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
+Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.4`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
 
 ```bash
-gh attestation verify "matterscout-0.1.3-linux-$(dpkg --print-architecture).run" \
-  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.3 \
+gh attestation verify "matterscout-0.1.4-linux-$(dpkg --print-architecture).run" \
+  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.4 \
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
 
 Run the verified installer without `sudo`, then [complete setup](#finish-setup-in-your-browser).
 
 ```bash
-bash "matterscout-0.1.3-linux-$(dpkg --print-architecture).run"
+bash "matterscout-0.1.4-linux-$(dpkg --print-architecture).run"
 ```
 
 To build the managed package locally, run `bash install.sh` from a source checkout. This uses Podman to compile the locked Rust dependencies. Both installers fetch the pinned router image if needed. The packaged installer prepares the application without network access inside the build container.
@@ -82,7 +82,8 @@ To build the managed package locally, run `bash install.sh` from a source checko
 | `~/.local/share/matterscout/state/` | Private gateway data, including keys and pairings |
 | `~/.local/share/matterscout/image-id` | Local image used by the service |
 | `~/.local/share/matterscout/update.py` | Host helper for [updates](operations.md#update-an-installation) and shutdown for a move |
-| `~/.local/share/matterscout/installed.sha256` | Checksums of the launcher, service, image pin and helper |
+| `~/.local/share/matterscout/flash.py` | Host helper for [USB firmware](#prepare-the-usb-radio) |
+| `~/.local/share/matterscout/installed.sha256` | Checksums of the launcher, service, image pin and helpers |
 
 ### Install without starting
 
@@ -111,7 +112,7 @@ A standalone binary or container serves [the dashboard](http://127.0.0.1:5580/) 
 docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
-[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.3`. For real devices, use the [managed gateway](#quick-install).
+[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.4`. For real devices, use the [managed gateway](#quick-install).
 
 ### Standalone binary
 
@@ -132,10 +133,10 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.3-linux-arm64.tar.gz
+  file=matterscout-0.1.4-linux-arm64.tar.gz
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   tar -xzf "$file"
-  ./matterscout-0.1.3-linux-arm64/matter-gw
+  ./matterscout-0.1.4-linux-arm64/matter-gw
 )
 ```
 
@@ -144,7 +145,7 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.3-linux-arm64.oci
+  file=matterscout-0.1.4-linux-arm64.oci
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   podman run --network=slirp4netns --rm --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 "oci-archive:$PWD/$file"
 )
@@ -174,9 +175,23 @@ Only the dashboard and authenticated MCP endpoint are published on `127.0.0.1:55
 
 ### Prepare the USB radio
 
-Use one **[SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model** with **OpenThread RCP firmware, 460800 baud and hardware flow control**. MatterScout was tested with firmware 2.2.2.0. It detects `usb-SMLIGHT_SMLIGHT_SLZB-07_` under `/dev/serial/by-id/`. Variants such as the SLZB-07Mg24 use different identifiers.
+Use one **[SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model** with OpenThread RCP firmware at 460800 baud and hardware flow control. If you already have a working Thread stick, skip flashing. [Moving a gateway?](operations.md#move-to-another-linux-host) Take the original stick with you. Flashing a spare gives it Thread firmware but leaves it with a different radio identity.
 
-For a stick with Zigbee firmware, follow [SMLIGHT's firmware instructions](https://smlight.tech/support/manuals/books/slzb-07pxmgx/page/device-update) for the exact model. MatterScout leaves the firmware unchanged. Give the gateway exclusive use of the port.
+### Convert a Zigbee stick to Thread
+
+**This replaces Zigbee firmware.** Any Zigbee network using the stick will lose its coordinator. Only the base SLZB-07 is supported. Close other apps using the stick and stop the gateway if it is running.
+
+On a new host, [install without starting](#install-without-starting) first. If you already have a managed gateway, [update](operations.md#update-an-installation) to v0.1.4 or later. Run this on the computer with the stick connected.
+
+```sh
+~/.local/bin/matterscout flash
+```
+
+The command identifies the stick and prompts you to type `FLASH` before writing. Keep it connected until verification finishes. Use `~/.local/bin/matterscout flash --check` to identify the firmware without writing. If detection or verification fails, follow [SMLIGHT’s recovery instructions](https://smlight.tech/support/manuals/books/slzb-07pxmgx/page/device-update).
+
+For a new gateway, return to [quick install](#quick-install). The installer and automatic updates leave the radio firmware alone.
+
+### Serial permissions
 
 If your account lacks read/write access, the installer can offer a temporary grant. For a dedicated gateway, membership in `dialout` persists across reboots and grants access to **all** serial devices in that group.
 

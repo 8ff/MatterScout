@@ -107,7 +107,8 @@ podman --remote=false save --format oci-archive --output "$tmp/$image_archive" "
 
 mkdir "$bundle/deploy"
 cp "$src/install.sh" "$bundle/"
-cp "$src/deploy/matterscout" "$src/deploy/matterscout.service" "$src/deploy/update.py" "$bundle/deploy/"
+cp "$src/deploy/matterscout" "$src/deploy/matterscout.service" "$src/deploy/update.py" \
+    "$src/deploy/flash.py" "$bundle/deploy/"
 tar --sort=name --mtime="@$mtime" \
     --owner=0 --group=0 --numeric-owner -C "$bundle" -cf - . | gzip -n > "$tmp/bundle.tar.gz"
 digest=$(sha256sum < "$tmp/bundle.tar.gz")

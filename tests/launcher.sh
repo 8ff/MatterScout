@@ -220,6 +220,9 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
 
     help_text = run("--help")
     assert b"Usage" in help_text and b"cleanup-stopped" not in help_text
+    assert b"flash" in help_text and b"--check" in run("flash", "--help")
+    for bad in (("--yes",), ("--force",), ("--device", "/dev/other"), ("--check", "extra")):
+        run("flash", *bad, rc=1)
     run("exec", "sh", rc=2)
     run("init", rc=2)
     run("cleanup-stopped", "extra", rc=1)
@@ -347,14 +350,39 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
     unit = root / ".config/systemd/user/matterscout.service"
     installed = root / ".local/bin/matterscout"
     updater = base / "update.py"
+    flasher = base / "flash.py"
     for source, path in ((Path(entry), installed), (Path("deploy/update.py"), updater),
+                         (Path("deploy/flash.py"), flasher),
                          (Path("deploy/matterscout.service"), unit)):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(source.read_bytes())
     installed.chmod(0o700)
     receipt = base / "installed.sha256"
-    receipt.write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f}\n"
-                               for f in (installed, unit, pin, updater)))
+    def sign_fixture():
+        receipt.write_text("".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f}\n"
+                                   for f in (installed, unit, pin, updater, flasher)))
+
+    # No real USB access. The stand-in checks both locks across exec.
+    flasher.write_text("""import os, sys
+assert sys.flags.isolated
+assert sys.argv[1:] == ["--check"]
+assert os.path.samefile(8, os.path.join(os.path.dirname(__file__), "install.lock"))
+assert os.path.samefile(9, os.path.dirname(__file__))
+print("probe")
+""")
+    sign_fixture()
+    assert run("flash", "--check") == b"probe\n"
+    for path in (base, base / "install.lock"):
+        held = os.open(path, os.O_RDONLY)
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert not run("flash", "--check", rc=1)
+        finally:
+            os.close(held)
+    flasher.write_bytes(Path("deploy/flash.py").read_bytes())
+    assert not run("flash", "--check", rc=1)
+    sign_fixture()
+    assert not run("flash", rc=1, data=b"FLASH\n")
     unit_env = dict(env, SIM="managed", INVOCATION_ID="e" * 32)
     managed = ["bash", "-c", 'echo $$ > "$HOME/unit.pid"; exec "$1" start', "fixture", str(installed)]
     result = subprocess.run(managed, env=unit_env, capture_output=True, timeout=15)

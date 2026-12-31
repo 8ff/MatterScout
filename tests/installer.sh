@@ -222,8 +222,9 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     unit = home / ".config/systemd/user/matterscout.service"
     pin = base / "image-id"
     updater = base / "update.py"
+    flasher = base / "flash.py"
     receipt = base / "installed.sha256"
-    managed = (launcher, unit, pin, updater, receipt)
+    managed = (launcher, unit, pin, updater, flasher, receipt)
     active = root / "active"
     log = root / "calls"
     commands = root / "bin"
@@ -245,6 +246,7 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     write(entry, installer, 0o700)
     write(pkg / "deploy/matterscout", LAUNCHER, 0o755)
     write(pkg / "deploy/update.py", "# fixture updater\n")
+    write(pkg / "deploy/flash.py", "# fixture flasher\n")
     write(pkg / "deploy/matterscout.service", "test unit\n")
     build_list = Path(".containerignore").read_text()
     write(pkg / ".containerignore", build_list)
@@ -292,12 +294,13 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     def installed(image):
         assert not any(f.is_symlink() for f in managed)
         expected = "".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f}\n"
-                           for f in (launcher, unit, pin, updater))
+                           for f in (launcher, unit, pin, updater, flasher))
         assert snapshot(managed) == [
             ((pkg / "deploy/matterscout").read_bytes(), 0o755),
             ((pkg / "deploy/matterscout.service").read_bytes(), 0o644),
             ((image * 64 + "\n").encode(), 0o600),
             ((pkg / "deploy/update.py").read_bytes(), 0o600),
+            ((pkg / "deploy/flash.py").read_bytes(), 0o600),
             (expected.encode(), 0o600),
         ]
         assert stat.S_IMODE(base.stat().st_mode) == 0o700
@@ -412,9 +415,20 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     calls, _ = run("--no-start")
     assert "cleanup-stopped" not in calls and not starting.exists()
     installed("a")
+    # v0.1.3 had four files. Only accept the missing helper with its old receipt.
+    old = receipt.read_text().splitlines(keepends=True)[:4]
+    flasher.unlink()
+    assert "edited" in run("--no-start", rc=1)[1]
+    write(receipt, "".join(old))
+    write(flasher, "# unrelated\n")
+    assert "edited" in run("--no-start", rc=1)[1]
+    flasher.unlink()
+    run("--no-start")
+    installed("a")
     # A manual install upgrades a pre-updater receipt exactly once. If the
     # newer helper is then lost or replaced, an ordinary install must refuse.
     old = receipt.read_text().splitlines(keepends=True)[:3]
+    flasher.unlink()
     updater.unlink()
     assert "edited" in run("--no-start", rc=1)[1]
     write(receipt, "".join(old))

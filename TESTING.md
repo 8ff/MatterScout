@@ -30,12 +30,14 @@ python3 -I tests/docs.py
 python3 -I tests/download.py
 ./tests/installer.sh
 ./tests/launcher.sh
+python3 -I tests/flash.py
 python3 -I tests/update.py
 ```
 
 - The [documentation test](tests/docs.py) checks local links and parses shell and JSON examples without executing them.
 - The [download test](tests/download.py) exercises the standalone installer with local releases for both architectures. Pass a compiled binary to test its built-in updater.
 - The [installer](tests/installer.sh) and [launcher](tests/launcher.sh) tests cover upgrades, local modifications, missing state, startup failures and recovery.
+- The [firmware tests](tests/flash.py) simulate USB selection, confirmation, image validation and verification after flashing. They never open a real serial port.
 - Automatic update tests cover opt-in, stale submissions, cancellations, retry intervals and rollback. The [updater test](tests/update.py) uses a temporary HTTPS server on loopback to check version selection, redirects, unavailable releases, certificate errors, incomplete downloads and checksum failures.
 
 Run `python3 tools/production_paa.py` to verify the bundled trust data offline. See the [trust guide](src/native/trust/README.md) for dependencies and the optional upstream comparison.

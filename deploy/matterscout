@@ -14,6 +14,7 @@ Usage: matterscout COMMAND [OPTIONS]
 
   start         Run the gateway in the foreground (normally handled by systemd)
   setup         Choose a new network or import a backup after staging the installer
+  flash         Convert a base SLZB-07 from Zigbee to Thread (--check to inspect)
   export FILE   Save a complete encrypted backup while the gateway is stopped
   import [FILE] Restore onto a new gateway, with a browser review if FILE is omitted
   update        Install the latest stable GitHub release, or just check with --check
@@ -53,6 +54,22 @@ case ${1:-help} in
         [[ ${2-} != --passphrase-stdin ]] || fail 'Specify the backup filename before --passphrase-stdin.'
         (( $# <= 2 )) || [[ $# == 3 && $3 == --passphrase-stdin ]] || fail 'Check the transfer options.'
         ;;
+    flash)
+        (( $# <= 2 )) || fail 'Usage: matterscout flash [--check]'
+        case ${2-} in
+            -h|--help)
+                cat <<'HELP'
+Usage: matterscout flash [--check]
+
+Stop the gateway and close other apps using the USB stick. Connect one
+base SMLIGHT SLZB-07. Use --check to detect firmware without flashing.
+Conversion replaces Zigbee firmware and requires interactive confirmation.
+To move an existing gateway, bring its original Thread stick.
+HELP
+                exit 0 ;;
+            --check) ;;
+            *) (( $# == 1 )) || fail 'Usage: matterscout flash [--check]' ;;
+        esac ;;
     setup) (( $# == 1 )) || fail 'Run the installer to start setup.' ;;
     update)
         (( $# <= 2 )) || fail 'Usage: matterscout update [--check]'
@@ -83,7 +100,7 @@ runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 # Keep the installation pin stable across inspection and cleanup. Neither an
 # upgrade nor a second launcher may sweep a container that is about to start.
 installer_setup=false
-if [[ $1 == export || $1 == import || $1 == setup ]]; then
+if [[ $1 == export || $1 == import || $1 == setup || $1 == flash ]]; then
     [[ -f $base/install.lock && -O $base/install.lock && ! -L $base/install.lock ]] || fail 'Missing installation lock.'
     # During a direct install, reuse the parent's locked open file description.
     if [[ $1 == setup && /proc/self/fd/8 -ef $base/install.lock ]]; then
@@ -93,14 +110,18 @@ if [[ $1 == export || $1 == import || $1 == setup ]]; then
     fi
     flock -n 8 || fail 'Installation in progress.'
 fi
-if [[ $1 == start || $1 == cleanup-stopped || $1 == export || $1 == import || $1 == setup ]]; then
+if [[ $1 == start || $1 == cleanup-stopped || $1 == export || $1 == import || $1 == setup || $1 == flash ]]; then
     exec 9<"$base"
-    flock -n 9 || fail 'Another launcher is already running.'
+    if ! flock -n 9; then
+        [[ $1 != flash ]] || fail 'Gateway busy. Stop it first with systemctl --user stop matterscout.service'
+        fail 'Another launcher is already running.'
+    fi
 fi
 # Receipts include file names. Keep the installer's original spelling even
 # when a parent directory is a symlink and mounts need canonical paths.
 pin=$base/image-id
 updater=$base/update.py
+flasher=$base/flash.py
 [[ -f $pin && ! -L $pin && -O $pin ]] || fail 'Install the local gateway image first.'
 image=$(<"$pin")
 image=${image#sha256:}
@@ -112,13 +133,18 @@ local_podman() { timeout -k 2s 12s podman --remote=false "$@"; }
 verify_receipt() {
     local receipt files file
     receipt=$base/installed.sha256
-    files=("$HOME/.local/bin/matterscout" "$HOME/.config/systemd/user/matterscout.service" "$pin" "$updater")
+    files=("$HOME/.local/bin/matterscout" "$HOME/.config/systemd/user/matterscout.service" "$pin" "$updater" "$flasher")
     for file in "${files[@]}" "$receipt"; do
         [[ -f $file && -O $file && ! -L $file ]] || fail 'Incomplete installation. Reinstall from a trusted release.'
     done
     sha256sum -- "${files[@]}" | cmp -s - "$receipt" ||
         fail 'The installed files were edited. Review them before updating.'
 }
+
+if [[ $1 == flash ]]; then
+    verify_receipt
+    exec python3 -I "$flasher" "${@:2}"
+fi
 
 # An update belongs to the host, outside the container it may replace.
 if [[ $1 == update || $1 == --version ]]; then

@@ -305,11 +305,13 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Release
     original = "http.client.HTTPSConnection(target.netloc,"
     assert source.count(original) == 1
     updater.write_text(source.replace(original, f'http.client.HTTPSConnection("127.0.0.1", {server.server_port},'))
+    flasher = base / "flash.py"
+    flasher.write_bytes((ROOT / "deploy/flash.py").read_bytes())
     launcher.write_bytes((ROOT / "deploy/matterscout").read_bytes())
     launcher.chmod(0o700)
     unit.write_text("previous unit\n")
     pin.write_text(PIN + "\n")
-    receipt.write_text("".join(f"{digest(p.read_bytes())}  {p}\n" for p in (launcher, unit, pin, updater)))
+    receipt.write_text("".join(f"{digest(p.read_bytes())}  {p}\n" for p in (launcher, unit, pin, updater, flasher)))
     for cmd in ("podman systemctl busctl crun newuidmap newgidmap slirp4netns xdg-dbus-proxy "
                 "bluetoothctl").split():
         (commands / cmd).write_text(STUB)

@@ -54,6 +54,7 @@ service=matterscout.service
 unit=$HOME/.config/systemd/user/$service
 pin=$base/image-id
 updater=$base/update.py
+flasher=$base/flash.py
 receipt=$base/installed.sha256
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -135,16 +136,18 @@ engine=$(local_podman info --format '{{.Host.Security.Rootless}} {{.Host.OCIRunt
 # A check may run next to an existing home gateway. Only an actual installation
 # inspects unit files. Never reuse someone else's launcher or user service.
 receipt_data() {
-    # Older installations have a three-file receipt. A missing helper on a
-    # newer installation still fails comparison against its four-file receipt.
+    # Receipts predating the update and flash helpers list only files that
+    # existed then. Missing helpers still fail against a newer receipt.
     local paths=("$launcher" "$unit" "$pin")
     if exists "$updater"; then paths+=("$updater"); fi
+    if exists "$flasher"; then paths+=("$flasher"); fi
     sha256sum -- "${paths[@]}"
 }
 verify_installation() {
     local path
     local files=("$launcher" "$unit" "$pin")
     if exists "$updater"; then files+=("$updater"); fi
+    if exists "$flasher"; then files+=("$flasher"); fi
     if exists "$base"; then
         [[ -d $base && -O $base && ! -L $base ]] || fail 'Check ownership of the installation directory.'
     fi
@@ -357,12 +360,13 @@ fi
 local_podman tag "$image" "localhost/matterscout:$image"
 printf '%s\n' "$image" > "$tmp/id"
 unchanged=false
-if [[ -f $receipt && -x $launcher && -f $updater ]] && cmp -s "$launcher" deploy/matterscout &&
+if [[ -f $receipt && -x $launcher && -f $updater && -f $flasher ]] &&
+    cmp -s "$launcher" deploy/matterscout && cmp -s "$flasher" deploy/flash.py &&
     cmp -s "$updater" deploy/update.py && cmp -s "$unit" deploy/matterscout.service && cmp -s "$pin" "$tmp/id"; then
     unchanged=true
 fi
 if ! "$unchanged"; then
-    files=("$launcher" "$unit" "$pin" "$updater" "$receipt")
+    files=("$launcher" "$unit" "$pin" "$updater" "$flasher" "$receipt")
     backup=$tmp/previous
     mkdir "$backup"
     for path in "${files[@]}"; do
@@ -458,6 +462,7 @@ if ! "$unchanged"; then
     replace_file deploy/matterscout.service "$unit" 644
     replace_file "$tmp/id" "$pin" 600
     replace_file deploy/update.py "$updater" 600
+    replace_file deploy/flash.py "$flasher" 600
     receipt_data > "$tmp/receipt"
     replace_file "$tmp/receipt" "$receipt" 600
     if "$fresh"; then

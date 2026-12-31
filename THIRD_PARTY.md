@@ -54,6 +54,10 @@ The [Ubuntu source index](docs/ubuntu-sources.md) links to source packages for t
 
 If you redistribute a complete image, review every inherited layer, preserve its notices and make the applicable corresponding source available.
 
+## Optional USB firmware
+
+`matterscout flash` downloads the [Home Assistant Silicon Labs Flasher](https://github.com/home-assistant/addons/tree/master/silabs_flasher) container with [Universal Silicon Labs Flasher](https://github.com/NabuCasa/universal-silabs-flasher). Conversion uses the [SLZB-07 OpenThread RCP 2.4.5.0 build](https://github.com/darkxst/silabs-firmware-builder/blob/d3f417f250b3f9d52fa797c3a5b2ad74d926e693/firmware_builds/slzb-07/ot-rcp-v2.4.5.0-slzb-07-460800.gbl) from darkxst’s firmware builder. Both downloads are separate from the MatterScout release. The [host helper](deploy/flash.py) pins both platform images and the firmware checksum.
+
 ## Visual credits
 
 The original dashboard illustrations use SVG and CSS. Palette inspirations include [Dracula](https://draculatheme.com/contribute), [Nord](https://www.nordtheme.com/docs/colors-and-palettes/), [Catppuccin Mocha](https://catppuccin.com/palette/) and [Solarized](https://ethanschoonover.com/solarized/). The cover and social preview use an AI-generated illustration. The dashboard screenshots come from [fictional fixtures](src/native/dashboard/samples.rs).

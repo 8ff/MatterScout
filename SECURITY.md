@@ -39,6 +39,10 @@ The [quick install](docs/installation.md#quick-install) runs [get.sh](get.sh) fr
 
 Update checks contact GitHub over HTTPS. They run on request or, if you [enable automatic updates](docs/operations.md#automatic-updates), daily on the managed gateway. Failed checks retry after an hour. Backups preserve this choice. GitHub sees your IP address and ordinary request metadata. MatterScout sends no credentials, installed version or household data.
 
+### Radio firmware
+
+Only the local [flash command](docs/installation.md#convert-a-zigbee-stick-to-thread) can replace Zigbee firmware. It checks the USB model and pins the flasher image by digest. The isolated flasher receives one serial device and runs without network access or gateway data. After confirmation, the host checks the firmware size and SHA-256. The flasher checks the image metadata before writing and reads the version back afterward. Leave the stick connected until the command finishes.
+
 ## If access is shared accidentally
 
 Run these commands as the account that installed the managed gateway.
