@@ -29,16 +29,16 @@ python3 -I tests/update.py
 
 The [updater test](tests/update.py) starts a temporary HTTPS server on loopback with a short-lived test certificate. It checks version ordering, a metadata-only check, redirects, unavailable releases, invalid certificates, incomplete downloads and checksum failures. The [installer tests](tests/installer.sh) cover migration from the previous launcher, local edits, a changed image or service, stopped upgrades and recovery after failed restarts.
 
-On x86-64 Linux with rootless Podman, run `./install.sh --check` to build the real container and exercise the accessory simulator. This can take time on a cold cache. For startup and recovery, follow the [virtual Thread radio checks](tests/virtual-radio/README.md). They boot the packaged image twice with simulated radios, check the dashboard and Thread service registration, and ensure that unmarked empty state is rejected. These checks cover different layers. The virtual radios test Thread networking. The accessory simulator tests Matter.
+On x86-64 or ARM64 Linux with rootless Podman, run `./install.sh --check` to build the real container and exercise the accessory simulator. This can take time on a cold cache. For startup and recovery, follow the [virtual Thread radio checks](tests/virtual-radio/README.md). They boot the packaged image twice with simulated radios, check the dashboard and Thread service registration, and ensure that unmarked empty state is rejected. These checks cover different layers. The virtual radios test Thread networking. The accessory simulator tests Matter.
 
 Use `python3 tools/production_paa.py` to verify the bundled trust data offline. The [trust guide](src/native/trust/README.md) lists dependencies and the optional upstream comparison.
 
 ### Check the public source tree
 
-Run these checks in a Git checkout on x86-64 Linux with Python 3.11 or newer. The first command populates Cargo's cache. The remaining commands run offline.
+Run these checks in a Git checkout on x86-64 or ARM64 Linux with Python 3.11 or newer. The first command populates Cargo's cache. The remaining commands run offline.
 
 ```bash
-cargo fetch --locked --target x86_64-unknown-linux-gnu
+cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 python3 -I tests/public_files.py
 python3 -I tests/public_files.py --staged
 python3 tools/rust_notices.py target/notices/RUST-NOTICES.txt
@@ -60,15 +60,15 @@ Run the [public source checks](#check-the-public-source-tree) and [release check
 python3 -I tests/update.py dist/candidate
 ```
 
-The script uses Python 3.11+ to check the clean Git snapshot before archiving it, builds the Linux application in Podman and runs the packaged simulator. It publishes nothing. The final command downloads the real installer from a loopback fixture and exercises an upgrade with mock Podman and systemd. Keep the [corresponding sources and notices](THIRD_PARTY.md) available with the binary.
+The script uses Python 3.11+ to check the clean Git snapshot before archiving it, builds the Linux application for the host architecture in Podman and tests the native binary, complete image and installer with the simulator. It verifies the Ubuntu package inventory and includes the release commit in the image labels. It publishes nothing. The final command downloads the real installer from a loopback fixture and exercises an upgrade with mock Podman and systemd. Keep the [corresponding sources and notices](THIRD_PARTY.md) available with the binary.
 
 Before publishing, test installation and backup recovery on a dedicated machine. The simulator cannot verify physical Bluetooth range, USB reconnection, startup before login or compatibility with an untested product.
 
 ### Publish with GitHub Actions
 
-The [Linux release workflow](.github/workflows/release.yml) rehearses packaging on pushes to `main` and under **Actions → Linux release → Run workflow**. These runs keep the installer, source ZIP, crate sources ZIP and `SHA256SUMS` together as a short-lived workflow artifact. Only pushing a matching stable tag in `8ff/MatterScout` publishes a release.
+The [Linux release workflow](.github/workflows/release.yml) rehearses packaging on pushes to `main` and under **Actions → Linux release → Run workflow**. The [native builds](.github/workflows/package.yml) run on separate amd64 and arm64 runners. They test the native executable, OCI archive in Docker, Podman installation check and updater. Actions compares the two source archives and assembles a short-lived artifact with the combined checksums. Only pushing a matching stable tag in `8ff/MatterScout` publishes a release.
 
-1. Review the release diff, especially changes to installation, state formats and workflows. Choose a new stable version, update `Cargo.toml`, `Cargo.lock`, the image label and the installation examples together. Merge to `main` and check both workflows on that commit.
+1. Review the release diff, especially changes to installation, state formats and workflows. Choose a new stable version, update `Cargo.toml`, `Cargo.lock`, the image label, README download links and the installation examples together. Merge to `main` and check both workflows on that commit.
 2. From the tested commit on `main`, push a single tag of the form `vMAJOR.MINOR.PATCH`. For example, the following commands **publish 0.1.0** after all release checks pass.
 
    ```bash
@@ -76,8 +76,10 @@ The [Linux release workflow](.github/workflows/release.yml) rehearses packaging 
    git push origin refs/tags/v0.1.0
    ```
 
-3. Watch the tag run. It checks that the commit is on `main`, reruns [CI](.github/workflows/ci.yml), builds and tests the package, and records GitHub build attestations. Only the final job has write permission. It uploads a draft and checks GitHub's SHA-256 digests before publishing. The workflow uses the built-in GitHub token. No personal token or signing key belongs in the repository.
-4. Check [Releases](https://github.com/8ff/MatterScout/releases) for the four assets. Test `matterscout update --check` from an older test installation, update and confirm that a second check says it is current.
+3. Watch the tag run. It checks that the commit is on `main`, reruns [CI](.github/workflows/ci.yml), builds and tests the package, and records GitHub build attestations. Only the release publisher can write to the repository. It uploads a draft and checks GitHub's SHA-256 digests before publishing. The workflow uses the built-in GitHub token. No personal token or signing key belongs in the repository.
+4. Check [Releases](https://github.com/8ff/MatterScout/releases) for the source ZIP, `SHA256SUMS` and four files per architecture (installer, native archive, OCI image and crate sources). Test `matterscout update --check` from an older test installation, update and confirm that a second check says it is current.
+5. After publication, [Publish container](.github/workflows/container.yml) verifies the release attestations, combines the two tested OCI archives into a single index, pushes the version tag and attests its digest. It checks the latest release again before publishing `ghcr.io/8ff/matterscout:latest`. Only this job needs permission to write packages. Use **Actions → Publish container → Run workflow** on `main` to retry from the existing stable release if necessary.
+6. Confirm that [the package](https://github.com/8ff/MatterScout/pkgs/container/matterscout) is public, pull it anonymously on both architectures and run the [documented trial](README.md#try-it-without-hardware). Check that both tags resolve to the same index digest.
 
 If upload or digest verification fails, inspect the draft before retrying. Never move a published tag or replace files for an existing version. Restrict who can push release tags and consider enabling [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
 

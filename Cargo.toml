@@ -14,6 +14,7 @@ include = [
     "/Cargo.toml", "/Cargo.lock", "/matter-ai", "/README.md", "/install.sh",
     "/Containerfile", "/.containerignore", "/.dockerignore",
     "/.gitattributes", "/.gitignore", "/.github/workflows/ci.yml", "/.github/workflows/release.yml",
+    "/.github/workflows/container.yml", "/.github/workflows/package.yml",
     "/.github/ISSUE_TEMPLATE/*.yml", "/.github/pull_request_template.md",
     "/AGENTS.md", "/CONTRIBUTING.md", "/SECURITY.md", "/TESTING.md",
     "/THIRD_PARTY.md", "/LICENSE",

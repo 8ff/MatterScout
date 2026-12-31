@@ -17,7 +17,11 @@ from zipfile import ZipFile, ZipInfo
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-TARGET = "x86_64-unknown-linux-gnu"
+TARGET = next(line.removeprefix("host: ") for line in
+              subprocess.check_output(["rustc", "-vV"], text=True).splitlines()
+              if line.startswith("host: "))
+if TARGET not in {"x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"}:
+    sys.exit("Use a native Linux amd64 or arm64 Rust toolchain.")
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 LEGAL = re.compile(
     r"^(?:licen[cs]es?|copying|copyright|notices?|unlicense|authors|credits|patents?|"

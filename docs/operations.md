@@ -88,7 +88,7 @@ new version. Run the update command in a systemd user session.
 ~/.local/bin/matterscout update
 ```
 
-The updater downloads the Linux x86-64 installer from
+The updater selects the Linux amd64 or arm64 installer for your host from
 [GitHub Releases](https://github.com/8ff/MatterScout/releases), verifies
 the [checksums](../SECURITY.md#protect-your-gateway) and tests the image on a
 simulated device. It skips drafts, prereleases, older versions and the version

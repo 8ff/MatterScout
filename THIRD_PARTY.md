@@ -21,12 +21,12 @@ The [production trust inventory](src/native/trust/production-paa.json) identifie
 
 ## Rust dependencies
 
-[Cargo.lock](Cargo.lock) pins crate versions and source checksums. [The notice generator](tools/rust_notices.py) reads the Linux x86-64 dependency graph and verifies every registry archive against the lockfile before collecting package license files, nested notices and source credits. It identifies ordinary dependencies, additional build dependencies and other resolved packages separately.
+[Cargo.lock](Cargo.lock) pins crate versions and source checksums. [The notice generator](tools/rust_notices.py) reads the native Linux amd64 or arm64 dependency graph and verifies every registry archive against the lockfile before collecting package license files, nested notices and source credits. It identifies ordinary dependencies, additional build dependencies and other resolved packages separately.
 
 Use the release toolchain and Python 3.11 or newer. After fetching the crates, generation runs offline.
 
 ```sh
-cargo fetch --locked --target x86_64-unknown-linux-gnu
+cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 python3 tools/rust_notices.py target/notices/RUST-NOTICES.txt \
   --rust-library --sources target/crate-sources.zip
 ```
@@ -37,7 +37,7 @@ python3 tools/rust_notices.py target/notices/RUST-NOTICES.txt \
 
 ## Container runtime
 
-The [Containerfile](Containerfile) pins the Linux amd64 OpenThread Border Router image by digest. Its [upstream build](https://github.com/openthread/ot-br-posix/blob/7c7c3bb2eba104c0bad46e4aa0522f286504de28/etc/docker/border-router/Dockerfile) identifies the components below. The application installer obtains the base image separately. The [runtime notices](deploy/notices/) retain a single copy of each identical upstream text.
+The [Containerfile](Containerfile) pins the Linux amd64 and arm64 OpenThread Border Router images by a shared index digest. Its [upstream build](https://github.com/openthread/ot-br-posix/blob/7c7c3bb2eba104c0bad46e4aa0522f286504de28/etc/docker/border-router/Dockerfile) identifies the components below. The application installer obtains the base image separately. The [runtime notices](deploy/notices/) retain a single copy of each identical upstream text.
 
 | Component and source revision | Included texts |
 | --- | --- |
@@ -48,7 +48,7 @@ The [Containerfile](Containerfile) pins the Linux amd64 OpenThread Border Router
 | [s6-overlay 3.2.1.0](https://github.com/just-containers/s6-overlay/tree/v3.2.1.0) and [helpers 0.1.2.0](https://github.com/just-containers/s6-overlay-helpers/tree/v0.1.2.0) | [Overlay](deploy/notices/COPYING.s6-overlay), [helpers](deploy/notices/COPYING.s6-overlay-helpers) |
 | [Versions pinned by s6-overlay](https://github.com/just-containers/s6-overlay/blob/v3.2.1.0/conf/versions) | [skalibs, execline, s6, Linux and portable utilities, DNS and networking](deploy/notices/COPYING.skarnet), [s6-rc and s6-linux-init](deploy/notices/COPYING.s6-rc), [BearSSL](deploy/notices/LICENSE.bearssl) |
 
-The base image also includes Ubuntu packages. Consult `/usr/share/doc/<package>/copyright` and `/usr/share/common-licenses/` inside the image. Anyone redistributing a complete image should review every inherited layer, preserve its notices and make the applicable corresponding source available.
+The base image also includes [Ubuntu packages and their matching sources](docs/ubuntu-sources.md). Consult `/usr/share/doc/<package>/copyright` and `/usr/share/common-licenses/` inside the image. The [registry image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) includes the source index and a link to the [release](https://github.com/8ff/MatterScout/releases) containing the matching MatterScout and crate source archives. Anyone redistributing a complete image should review every inherited layer, preserve its notices and make the applicable corresponding source available.
 
 ## Visual credits
 

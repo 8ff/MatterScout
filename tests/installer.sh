@@ -24,7 +24,9 @@ set -eu
 cmd=${0##*/}
 printf '%s %s\n' "$cmd" "$*" >> "$LOG"
 case "$cmd" in
-    uname) echo 'Linux x86_64' ;;
+    uname)
+        case $FAULT in arm64) echo 'Linux aarch64' ;; armhf) echo 'Linux armv7l' ;; *) echo 'Linux x86_64' ;; esac ;;
+    getconf) if [[ $FAULT == compat ]]; then echo 32; else echo 64; fi ;;
     busctl) echo 'b true' ;;
     python3) # Version and port probes, without opening a socket.
         if [[ $* == *sys.version_info* ]]; then [[ $FAULT != python ]]
@@ -193,7 +195,7 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
         (commands / cmd).symlink_to("/usr/bin/" + cmd)
     (commands / "sleep").symlink_to("/usr/bin/true")
     for cmd in (
-        "podman systemctl busctl python3 uname mkdir install mv crun newuidmap newgidmap "
+        "podman systemctl busctl python3 uname getconf mkdir install mv crun newuidmap newgidmap "
         "slirp4netns xdg-dbus-proxy bluetoothctl setfacl"
     ).split():
         write(commands / cmd, STUB, 0o700)
@@ -270,6 +272,9 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     assert "uidmap" in run("--check", rc=1)[1]
     write(commands / "newuidmap", STUB, 0o700)
     assert " build " not in run("--check", fault="runtime", rc=1)[0]
+    for unsupported in ("armhf", "compat"):
+        assert "podman " not in run("--check", fault=unsupported, rc=1)[0]
+    assert "Check passed" in run("--check", fault="arm64")[1]
     calls, output = run("--check")
     assert "Check passed" in output and "podman --remote=false build" in calls
     assert all(c not in calls for c in ["systemctl", "busctl", "launcher ", " tag "])
@@ -298,7 +303,12 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     assert header.endswith(b"\n__MATTERSCOUT_PAYLOAD__\n")
     header = header.replace(b"@PAYLOAD_SHA256@", hashlib.sha256(body).hexdigest().encode())
     package = root / "downloaded installer.run"
+    package.write_bytes(header.replace(b"@MACHINE@", b"aarch64") + body)
+    assert "Check passed" in run("--check", fault="arm64", script=package)[1]
+    assert "podman " not in run("--check", script=package, rc=1)[0]
+    header = header.replace(b"@MACHINE@", b"x86_64")
     package.write_bytes(header + body)
+    assert "podman " not in run("--check", fault="arm64", script=package, rc=1)[0]
     assert "Check passed" in run("--check", script=package)[1]
     assert "--no-start" in run("--help", script=package)[1]
     package.write_bytes(header + body[:-1])

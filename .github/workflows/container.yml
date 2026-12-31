@@ -1,0 +1,102 @@
+name: Publish container
+
+on:
+  workflow_call:
+  # A retry uses the existing attested assets, never a new build of the tag.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: matterscout-container
+
+jobs:
+  registry:
+    if: >-
+      github.repository == '8ff/MatterScout' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    env:
+      IMAGE: ghcr.io/8ff/matterscout
+    steps:
+      - name: Verify the published release and both native images
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          tag=$(gh api "$api/releases/latest" --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(gh api "$api/commits/refs/tags/$tag" --jq .sha)
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            test "$tag" = "$GITHUB_REF_NAME"
+            test "$sha" = "$GITHUB_SHA"
+          fi
+          version=${tag#v}
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --pattern '*.oci'
+          podman --remote=false manifest create localhost/matterscout:release
+          for arch in amd64 arm64; do
+            archive="matterscout-$version-linux-$arch.oci"
+            sha256sum "$archive" | grep -Fxf - SHA256SUMS
+            gh attestation verify "$archive" --repo "$GITHUB_REPOSITORY" \
+              --source-ref "refs/tags/$tag" --source-digest "$sha" --deny-self-hosted-runners \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            podman --remote=false manifest add localhost/matterscout:release "oci-archive:$PWD/$archive"
+          done
+          podman --remote=false manifest annotate --index \
+            --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "org.opencontainers.image.revision=$sha" \
+            --annotation "org.opencontainers.image.version=$version" \
+            --annotation "org.opencontainers.image.licenses=GPL-3.0-or-later" \
+            --annotation "org.opencontainers.image.description=Local Matter controller and Thread border router" \
+            localhost/matterscout:release
+          podman --remote=false manifest inspect localhost/matterscout:release |
+            jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64", "linux/arm64"]'
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Push the versioned image index
+        id: push
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          podman --remote=false manifest push --all --format oci --authfile "$HOME/.docker/config.json" \
+            --digestfile index-digest localhost/matterscout:release "docker://$IMAGE:$VERSION"
+          digest=$(cat index-digest)
+          [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the multi-platform index
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Publish latest only for the current stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/releases/latest" --jq .tag_name)" = "v$VERSION"
+          test "$(gh api "$api/commits/refs/tags/v$VERSION" --jq .sha)" = "$SOURCE_SHA"
+          podman --remote=false manifest push --all --format oci --authfile "$HOME/.docker/config.json" \
+            --digestfile latest-digest localhost/matterscout:release "docker://$IMAGE:latest"
+          cmp index-digest latest-digest
+          echo "Published $IMAGE:$VERSION and $IMAGE:latest at $(cat index-digest)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clear the runner's registry login
+        if: always()
+        run: docker logout ghcr.io
