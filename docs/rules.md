@@ -121,7 +121,7 @@ To announce a button press and switch a light with one rule, add `notify` to the
 - **Delete a rule** with **Edit rule → Remove rule → Confirm removal**.
 - **Action already assigned.** Edit the existing rule. One event can control several outputs through separate rules, but each output and notification channel can appear only once per event. Paused rules still reserve those assignments.
 - **Unknown or ambiguous name.** Copy the exact name from **Devices and examples**, including any room, number or endpoint suffix. Renaming a device or button preserves existing rules.
-- **Name or rule changed during editing.** Copy your edits, reload **Rules** and check the current names and assignments before saving again. This prevents an old draft from controlling a different device.
+- **Name or rule changed during editing.** Nothing was saved. If the JSON draft is still visible, copy it. Reopen **Rules** and check the current names and assignments before trying again.
 
 Initial reports and old button presses never trigger new actions. After a restart, the gateway can recover a recent countdown if the motion rules still match and fresh reports show the outlet on and all sensors clear. The full delay starts again. Losing the outlet connection cancels the countdown.
 

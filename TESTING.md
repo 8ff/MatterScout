@@ -9,6 +9,8 @@ cargo run --locked -- check
 
 The simulator pairs an accessory, restarts the controller, tests button and motion rules and simulates a power cycle. Look for `Passed  •  temporary controller state removed`.
 
+The default suite also tests a move. It exports an encrypted backup, removes the source files and restores into an empty directory. The new controller must read and operate the same simulated accessory without pairing again. This test uses the release backup settings and needs about 128 MiB for key derivation.
+
 | Goal | What you need |
 | --- | --- |
 | [Test a feature](#focused-tests) or [check a release](#release-checks) | Rust and a temporary directory that allows execution |

@@ -63,7 +63,7 @@ In **Rules → New rule**, choose an event and an action. You can turn on a ligh
 ## Update
 
 - **Managed service** — Review and install updates in **Settings → Gateway**, or run [`~/.local/bin/matterscout update`](docs/operations.md#update-an-installation).
-- **Standalone binary** — `~/.local/bin/matter-gw update`, then restart the binary.
+- **Standalone binary installed with `get.sh`** — `~/.local/bin/matter-gw update`, then restart the binary.
 
 ## License
 

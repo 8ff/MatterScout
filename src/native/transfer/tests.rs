@@ -12,16 +12,21 @@ fn private(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn fixture(root: &Path) -> Result<PathBuf> {
+fn empty_gateway(root: &Path) -> Result<PathBuf> {
     let state = root.join("state");
     for dir in ["", "native", "otbr", "otbr/thread", "scripts"] {
         let path = state.join(dir);
         fs::create_dir(&path)?;
         fs::set_permissions(path, Permissions::from_mode(0o700))?;
     }
+    private(&state.join("otbr/thread/0_sample.data"), &thread::sample())?;
+    Ok(state)
+}
+
+fn fixture(root: &Path) -> Result<PathBuf> {
+    let state = empty_gateway(root)?;
     let crypto = default_crypto(rand::make_rng::<rand::rngs::StdRng>(), TEST_DAC_PRIVKEY);
     Identity::create(&state.join("native"), &crypto)?;
-    private(&state.join("otbr/thread/0_sample.data"), &thread::sample())?;
     private(&state.join("native/node-2.json"),br#"{"id":2,"vendor":4476,"product":12,"name":"Sample outlet","paths":["1/6/0"],"device_index":2}"#)?;
     private(&state.join("native/node-3.json"),br#"{"awaiting_interview":{"id":3,"vendor":4476,"product":14,"name":"","paths":[],"pending_index":3}}"#)?;
     private(
@@ -93,6 +98,73 @@ fn fixture(root: &Path) -> Result<PathBuf> {
         private(&state.join(path), b"fixture only, must never be exported")?;
     }
     Ok(state)
+}
+
+#[test]
+fn encrypted_move_reconnects_to_the_same_accessory_without_pairing() -> Result<()> {
+    use crate::native::{DEVICE, accessory, boot, socket};
+    use async_io::Timer;
+    use futures_lite::future::{block_on, or};
+    use rs_matter::persist::DirKvBlobStore;
+    use std::net::SocketAddr;
+
+    async fn run() -> Result<()> {
+        let radio = tempfile::tempdir()?;
+        let udp = socket()?;
+        let SocketAddr::V6(peer) = udp.get_ref().local_addr()? else {
+            anyhow::bail!("Expected an IPv6 loopback peer")
+        };
+        let (sender, receiver) = async_channel::bounded(4);
+        let accessory = async {
+            accessory::run(
+                udp,
+                receiver,
+                DirKvBlobStore::new(radio.path().join("accessory")),
+            )
+            .await?;
+            anyhow::bail!("Simulated accessory stopped during migration")
+        };
+        let controller = async {
+            let source = tempfile::tempdir()?;
+            let state = empty_gateway(source.path())?;
+            boot(peer, &state.join("native"), &sender, false).await?;
+            // The fixture uses the SDK's test vendor. Model a normal saved
+            // inventory entry for its endpoints without accepting test vendors
+            // in production. The fabric above comes from actual commissioning.
+            let node = serde_json::json!({
+                "id": DEVICE, "vendor": 4476, "product": 12, "name": "Simulated outlet",
+                "paths": ["1/6/0", "2/1030/0", "3/1026/0", "4/59/65532"], "device_index": 1
+            });
+            private(
+                &state.join(format!("native/node-{DEVICE}.json")),
+                &serde_json::to_vec(&node)?,
+            )?;
+            let pass = SecretString::from(format!("{:032x}", rand::random::<u128>()));
+            let (archive, report, _) = export(&state, pass.clone(), false)?;
+            source.close()?;
+
+            let destination = tempfile::tempdir()?;
+            let staged = inspect(destination.path(), archive.as_bytes(), pass)?;
+            assert_eq!(staged.publish()?, report);
+            let restored = destination.path().join("state/native");
+            assert_eq!(store::Store::inventory(&restored)?[0].id, DEVICE);
+            // Use a fresh controller and socket. The same accessory must
+            // authenticate it, report its state and accept power commands.
+            boot(peer, &restored, &sender, true).await
+        };
+        or(accessory, controller).await
+    }
+
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            block_on(or(run(), async {
+                Timer::after(Duration::from_secs(240)).await;
+                anyhow::bail!("Timed out restoring the simulated gateway")
+            }))
+        })?
+        .join()
+        .unwrap()
 }
 
 #[test]

@@ -33,17 +33,17 @@ Stop the service before running in the foreground. Use `~/.local/bin/matterscout
 
 ### Update an installation
 
-**Upgrading from v0.1.0 or v0.1.1?** Stop the gateway and keep a private copy of the entire [state directory](#service-or-foreground), including hidden files. These versions predate encrypted backups.
+[Back up your gateway](#back-up-the-gateway) before upgrading. In **Settings → Gateway → Check for updates**, review the release notes and confirm the version to install. A running managed service restarts automatically. Restart a standalone binary in its original working directory.
+
+**Upgrading from v0.1.0 or v0.1.1?** These versions predate encrypted backups. Stop the gateway and keep a private copy of the entire [state directory](#service-or-foreground), including hidden files.
 
 - **Managed service** — Run `~/.local/bin/matterscout update`, then `systemctl --user start matterscout.service`.
-- **Standalone v0.1.1** — Run `~/.local/bin/matter-gw update`. This version installs the update directly.
-- **Standalone v0.1.0** — [Install the current binary](installation.md#standalone-binary).
+- **Standalone v0.1.1 installed with `get.sh`** — Run `~/.local/bin/matter-gw update`. This version installs the update directly.
+- **Standalone v0.1.0 or a manually unpacked archive** — [Install the current binary](installation.md#standalone-binary) or [verify and unpack the new archive](installation.md#manual-and-offline-downloads).
 
-Restart a standalone gateway in its original working directory. Once the gateway is running, [export a backup](#back-up-the-gateway) before moving it.
+Once the upgraded gateway is running, [export a backup](#back-up-the-gateway) before moving it.
 
-**On v0.1.2 and later**, [back up your gateway](#back-up-the-gateway) before upgrading. In **Settings → Gateway → Check for updates**, review the release notes and confirm the version to install. A managed service restarts automatically. For the standalone download, restart the binary in the same working directory.
-
-The terminal commands also work with the service stopped.
+The following terminal commands also work with the service stopped. Standalone self-updates require [installation with `get.sh`](installation.md#standalone-binary).
 
 | Task | Managed gateway | Standalone download |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ The terminal commands also work with the service stopped.
 The updater checks the Linux release for your CPU and [verifies the download](../SECURITY.md#downloads-and-updates). It leaves the radio firmware and gateway data in place.
 
 - **Managed service** — The installer tests the image in isolation. If a running service fails to come back, it tries to restore the previous installation and restart it. A stopped service stays stopped and gets no automatic rollback on its next start. Stop a foreground gateway before updating.
-- **Standalone download** — The installer switches the executable link after verifying the new version. Previous versions remain in `~/.local/share/matterscout-native/`.
+- **Standalone download** — The installer switches the executable link after verifying the new version. Previous versions remain in `~/.local/share/matterscout-native/`. For a manual installation, [verify and unpack the new archive](installation.md#manual-and-offline-downloads) and run it from the original gateway directory.
 - **Source build** — Test the revision in a separate checkout. Preserve `state/`, rebuild with `cargo build --release --locked` and run `./target/release/matter-gw check-state` before startup. Review changes to the user service.
 
 Check the version and device subscriptions after startup. Reconnect persistent [agent clients](agents.md) to load new tool definitions. Reverting the software cannot undo changes to gateway data.
@@ -111,14 +111,14 @@ To roll back, stop and disable the replacement **before** moving the radio back.
 
 ### Move from the terminal
 
-On the old managed host, stop the service and export to a new file. Transfer the encrypted file to the new host over a trusted connection.
+If you launched `matterscout start` in the foreground, press Ctrl+C in its terminal and wait for shutdown. On the old managed host, disable automatic startup and export to a new file.
 
 ```bash
-systemctl --user disable --now matterscout.service
-~/.local/bin/matterscout export "$HOME/gateway.tar.age"
+systemctl --user disable --now matterscout.service &&
+  ~/.local/bin/matterscout export "$HOME/gateway.tar.age"
 ```
 
-On the destination, [install without starting](installation.md#install-without-starting), connect the radio and import. Start the service only after a successful import.
+Transfer the encrypted file over a trusted connection. On the destination, [install without starting](installation.md#install-without-starting), connect the radio and import. Start the service only after a successful import.
 
 ```bash
 ~/.local/bin/matterscout import "$HOME/gateway.tar.age" &&
