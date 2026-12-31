@@ -71,7 +71,7 @@ def check_build_inputs(tree, names):
     expected.discard("src/native/trust/README.md")
     expected.update({"Containerfile", "Cargo.toml", "Cargo.lock", "LICENSE", "THIRD_PARTY.md",
                      "deploy/image-cli", "deploy/image-entrypoint", "deploy/matter-gw.service",
-                     "tools/rust_notices.py"})
+                     "tools/rust_notices.py", "docs/ubuntu-sources.md"})
     if matching_files(tree, (s[1:] for s in rules[1:])) != expected:
         raise SystemExit("Container inputs differ from the reviewed build sources.")
 

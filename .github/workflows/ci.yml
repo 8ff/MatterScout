@@ -16,8 +16,16 @@ concurrency:
 
 jobs:
   linux:
-    name: Rust, simulator and dashboard
-    runs-on: ubuntu-24.04
+    name: Rust and simulator (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: stable
@@ -60,7 +68,7 @@ jobs:
 
       - name: Verify Cargo package contents and dependency notices
         run: |
-          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
           python3 -I tests/public_files.py --staged
           python3 tools/rust_notices.py "$RUNNER_TEMP/RUST-NOTICES.txt"
 
@@ -87,6 +95,7 @@ jobs:
           ./target/release/matter-gw check
 
       - name: Check dashboard layouts with JavaScript disabled
+        if: matrix.arch == 'amd64'
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browser
         run: |

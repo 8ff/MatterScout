@@ -9,7 +9,7 @@ fail() { printf 'MatterScout: %s\n' "$1" >&2; exit 1; }
 say() { printf 'MatterScout: %s\n' "$1"; }
 usage() {
     cat <<'USAGE'
-Install MatterScout as your regular Linux user (x86-64).
+Install MatterScout as your regular Linux user (x86-64 or ARM64).
 
   No options   Install, enable and start your local gateway
   --check      Test the container on simulated devices without installing
@@ -41,7 +41,11 @@ case $mode in
     *) usage >&2; exit 2 ;;
 esac
 (( EUID != 0 )) || fail 'Run this as a regular user. Do not run the installer with sudo.'
-[[ $(uname -sm) == 'Linux x86_64' ]] || fail 'The current package targets x86-64 Linux.'
+case $(uname -sm) in
+    'Linux x86_64'|'Linux aarch64') ;;
+    *) fail 'Use 64-bit Linux on an x86-64 or ARM64 machine.' ;;
+esac
+[[ $(getconf LONG_BIT) == 64 ]] || fail 'Use a 64-bit Linux user space.'
 [[ $HOME == /* && $HOME != *:* && $HOME != *$'\n'* ]] || fail 'Use an absolute home directory without colons or newlines.'
 cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")"
 base=$HOME/.local/share/matterscout

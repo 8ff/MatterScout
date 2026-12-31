@@ -8,26 +8,30 @@ The packaged gateway runs the Rust controller and OpenThread Border Router (OTBR
 
 ## Quick install
 
-Use a regular account in a systemd user session on **x86-64 Linux**. The reference host is Debian 13. Prepare the [USB radio](#prepare-the-usb-radio), have Bluetooth LE available on `hci0` and check that the system clock is correct.
+Use a regular account in a systemd user session on **64-bit Linux**. Debian 13 is the reference host. Prepare the [USB radio](#prepare-the-usb-radio), have Bluetooth LE available on `hci0` for pairing and check that the system clock is correct.
 
-Choose **one** installation method. Both use rootless Podman and download the pinned router image on first use. Neither requires Rust on the host. Run the installer without `sudo`.
+Run `uname -m` to select the right download. Use `arm64` for `aarch64` (64-bit Raspberry Pi OS or Armbian on a ROCK Pi S) and `amd64` for `x86_64` (Intel or AMD). A 32-bit user space such as `armhf` requires a 64-bit OS installation. On memory-constrained boards, choose the prebuilt installer to avoid a local Rust build.
 
-**From source.** Clone this repository or choose **Code → Download ZIP** on GitHub and extract the archive. Open a terminal in the directory containing `Cargo.toml` and run the command below. It also works when the archive extractor drops executable permissions. Allow time for the Rust build image to download and the locked dependencies to compile.
+**Prebuilt installer.** Download your `.run` file and `SHA256SUMS` from [GitHub Releases](https://github.com/8ff/MatterScout/releases) into a new directory. On Debian-based systems you can download and verify both files over SSH with the following commands. Substitute your release number if necessary.
 
 ```bash
-bash install.sh
+(
+  set -eu
+  version=0.1.0
+  release="https://github.com/8ff/MatterScout/releases/download/v$version"
+  file="matterscout-$version-linux-$(dpkg --print-architecture).run"
+  mkdir "matterscout-$version"
+  cd "matterscout-$version"
+  curl -fsSLO "$release/$file"
+  curl -fsSLO "$release/SHA256SUMS"
+  sha256sum --check --strict --ignore-missing SHA256SUMS
+)
 ```
 
-**From a prebuilt release.** Under [GitHub Releases](https://github.com/8ff/MatterScout/releases), choose a stable release and download its Linux `.run` file and `SHA256SUMS` into a fresh directory. The commands below use version 0.1.0 as an example. Substitute your release number.
+Confirm the installer reports `OK`. Stop if the file is missing or fails verification. Change into the download directory, such as `cd matterscout-0.1.0`. You can also verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) with a current, signed-in GitHub CLI.
 
 ```bash
-sha256sum --check --ignore-missing SHA256SUMS
-```
-
-Confirm the output includes `matterscout-0.1.0-linux-amd64.run: OK`. If the file is missing or fails verification, stop and check the download. You can also verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) with a current, signed-in GitHub CLI.
-
-```bash
-gh attestation verify matterscout-0.1.0-linux-amd64.run \
+gh attestation verify "matterscout-0.1.0-linux-$(dpkg --print-architecture).run" \
   --repo 8ff/MatterScout --source-ref refs/tags/v0.1.0 \
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
@@ -35,8 +39,10 @@ gh attestation verify matterscout-0.1.0-linux-amd64.run \
 Run the verified installer as your regular user.
 
 ```bash
-bash matterscout-0.1.0-linux-amd64.run
+bash "matterscout-0.1.0-linux-$(dpkg --print-architecture).run"
 ```
+
+**From source.** Alternatively, clone the repository or choose **Code → Download ZIP** and extract the archive. From the directory containing `Cargo.toml`, run `bash install.sh`. The first run downloads a Rust build image and compiles the locked dependencies. Both installation methods use rootless Podman and download the pinned router image on first use. Run the installer without `sudo`.
 
 The installer checks for missing packages and offers to install them with `sudo apt-get` on interactive Debian systems. It runs the simulator in isolation, installs the launcher and user service, then waits for the dashboard. Only a first install with no existing state directory creates an independent Thread network. The installer creates a one-time `state/.starting` marker. A restart with missing data stops for recovery. The installer leaves existing gateway data in place.
 
@@ -65,13 +71,33 @@ Append `--no-start` to either installer command to stage a stopped installation 
 
 ## Try the simulator
 
-The hardware-free check for x86-64 Linux needs IPv6 loopback, rootless Podman and crun plus an internet connection for the first build. Check mode skips package installation. On Debian, `sudo apt-get install podman crun uidmap` supplies the tools. No Bluetooth, USB stick or paired accessory is needed. From the project directory, run the following command.
+The simulator uses IPv6 loopback and disposable data. It needs no USB stick, Bluetooth or paired accessory. Look for **Passed** at the end of the run. The trial exits without installing a service or starting a dashboard.
 
-```bash
-bash install.sh --check
+**Docker or Podman.** Pull the release for your CPU automatically. You can replace `docker` with `podman`. Use `:0.1.0` to select that release or `:latest` for the current stable version. Run `docker pull ghcr.io/8ff/matterscout:latest` to refresh a locally cached trial.
+
+```sh
+docker run --rm --network none --cap-drop ALL ghcr.io/8ff/matterscout:latest check
 ```
 
-With a [verified prebuilt installer](#quick-install), use `bash matterscout-0.1.0-linux-amd64.run --check` instead. The check downloads or builds the image, runs a disposable simulated accessory on IPv6 loopback and exits. It leaves the local build cache and image, with no new gateway service, dashboard listener or home data. Look for **Passed**.
+**Standalone executable.** Download the `.tar.gz` for your CPU and `SHA256SUMS` from [Releases](https://github.com/8ff/MatterScout/releases) into a new directory. This example uses ARM64. Substitute `amd64` on Intel or AMD Linux. The archive includes the native `matter-gw` command and license notices. It needs a compatible 64-bit GNU/Linux system.
+
+```sh
+(
+  set -eu
+  sha256sum --check --strict --ignore-missing SHA256SUMS
+  tar -xzf matterscout-0.1.0-linux-arm64.tar.gz
+  cd matterscout-0.1.0-linux-arm64
+  ./matter-gw check
+)
+```
+
+**Offline image.** You can transfer a release's matching `.oci` file to a computer with Podman. After [checking its checksum](#quick-install), run it directly from the download directory.
+
+```sh
+podman run --rm --network none --cap-drop ALL "oci-archive:$PWD/matterscout-0.1.0-linux-arm64.oci" check
+```
+
+**Installer check.** With rootless Podman, crun and uidmap installed, append `--check` to either installer command. On Debian, `sudo apt-get install podman crun uidmap` supplies the tools. Check mode skips package installation and leaves the local image and build cache in place. Use the [full installer](#quick-install) for real devices so the launcher can manage USB permissions, persistent state, Bluetooth and the private router network.
 
 ## Prepare the host
 
@@ -89,7 +115,7 @@ test -c /dev/net/tun && echo 'TUN available'
 busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered
 ```
 
-Look for `true crun`, `TUN available` and `b true`. The account needs subordinate UID and GID ranges, an IPv6-enabled kernel and access to `/dev/net/tun`. Bluetooth is used for commissioning. Check `date -u` since the gateway validates certificate lifetimes.
+Look for `true crun`, `TUN available` and `b true`. The account needs subordinate UID and GID ranges, an IPv6-enabled kernel and access to `/dev/net/tun`. BlueZ provides Bluetooth LE for sending the Thread credentials to a new accessory during pairing. The USB stick handles Thread traffic afterward. Check `date -u` since the gateway validates certificate lifetimes.
 
 ### Prepare the USB radio
 
@@ -141,7 +167,7 @@ To stop and disable the packaged service, run `systemctl --user disable --now ma
 **Optional native development path.** Use this section to run the controller directly from a checkout. The native command remains `matter-gw` for compatibility. A native installation keeps `state/` in the checkout and uses a separate `matter-gw-otbr` router container for real devices. Running `./install.sh` from source installs the packaged layout instead.
 
 Use a regular Linux account with a [current stable Rust toolchain](https://rust-lang.org/tools/install/).
-The tested host runs Debian 13 on x86-64. Clone or extract the project into
+Use x86-64 or ARM64 Linux. Clone or extract the project into
 `~/matter_gw` to use the [native user service](../deploy/matter-gw.service)
 unchanged. Run the commands from the project root. The gateway stores
 private data in `state/` relative to this directory.

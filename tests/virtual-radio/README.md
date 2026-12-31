@@ -1,6 +1,6 @@
 # Test the packaged image with virtual Thread radios
 
-From the repository root, use a regular account on x86-64 Linux with
+From the repository root, use a regular account on x86-64 or ARM64 Linux with
 [rootless Podman](../../docs/installation.md), IPv6 and `/dev/net/tun`.
 Build the candidate once, or substitute a trusted local tag or image ID in
 the second command.

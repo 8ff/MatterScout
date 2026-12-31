@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import io
 import json
+import os
 from pathlib import Path
 import re
 import ssl
@@ -23,6 +24,14 @@ COMPONENT = r"(?:0|[1-9][0-9]{0,8})"
 
 class UpdateError(Exception):
     pass
+
+
+def architecture():
+    host = os.uname()
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(host.machine)
+    if host.sysname != "Linux" or sys.maxsize <= 2**32 or not arch:
+        raise UpdateError("Updates require 64-bit Linux on x86-64 or ARM64.")
+    return arch
 
 
 def version(text):
@@ -91,6 +100,7 @@ def download(metadata, output):
 
 def update(current, image, check):
     installed = version(current)
+    arch = architecture()
     print(f"MatterScout {current} installed. Checking {REPO} for updates…", flush=True)
     data = io.BytesIO()
     fetch(LATEST, 2 * 1024 * 1024, data)
@@ -108,7 +118,7 @@ def update(current, image, check):
             print(f"Installed version is newer than {latest}. Keeping {current}.")
         return
 
-    name = f"matterscout-{latest}-linux-amd64.run"
+    name = f"matterscout-{latest}-linux-{arch}.run"
     installer = asset(release, name, 128 * 1024 * 1024)
     checksums = asset(release, "SHA256SUMS", 64 * 1024)
     print(f"MatterScout {latest} available. {RELEASES}/tag/v{latest}", flush=True)

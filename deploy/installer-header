@@ -4,6 +4,10 @@
 # checksum before running. This second check detects a truncated download.
 set -euo pipefail
 umask 077
+if [[ $(uname -sm) != 'Linux @MACHINE@' ]]; then
+    echo "This installer requires Linux @MACHINE@. Download the build for your machine." >&2
+    exit 1
+fi
 (
     tmp=$(mktemp -d)
     trap 'rm -rf -- "$tmp"' EXIT

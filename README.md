@@ -16,33 +16,37 @@ Manage rules in a dashboard that works without JavaScript, or give a trusted age
 
 ## Try it without hardware
 
-On x86-64 Linux, use a regular account with [rootless Podman, crun and uidmap](docs/installation.md#try-the-simulator) and IPv6 loopback. Clone the project and run the simulator.
+Run one command with Docker on **x86-64 or ARM64 Linux**, including a Raspberry Pi with a 64-bit OS. You can replace `docker` with `podman`. The [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) includes the controller and border router. No Rust build, USB access or account is needed for the trial.
 
-```bash
-git clone https://github.com/8ff/MatterScout.git
-cd MatterScout
-bash install.sh --check
+```sh
+docker run --rm --network none --cap-drop ALL ghcr.io/8ff/matterscout:latest check
 ```
 
-You can also choose **Code → Download ZIP**, extract the archive and run just `bash install.sh --check` from the directory containing `Cargo.toml`.
+The simulator pairs a virtual accessory, presses a button, tests a motion timer and reconnects after a power cycle. Look for **Passed**. It uses IPv6 loopback, removes its temporary data and exits. It opens no dashboard or host ports.
 
-The first run downloads and builds a container image. The simulator pairs a virtual accessory, presses a button, tests a motion timer and reconnects after a power cycle. Look for **Passed**. It removes the temporary controller state and exits without installing a service or starting the dashboard.
-
-Already have [Rust and the build tools](docs/installation.md#build-and-test)? Run `cargo run --locked -- check` directly on Linux without Podman. You can also [preview the dashboard with fictional devices](TESTING.md#browser-checks).
+**No container engine?** [Run the standalone binary](docs/installation.md#try-the-simulator) or [preview the dashboard](docs/dashboard.md). Developers can also [build from source](docs/installation.md#build-and-test).
 
 ## Install
 
-For real devices, use **x86-64 Linux** with a systemd user session, **Bluetooth LE** for pairing and a **base SMLIGHT SLZB-07** running [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio). Debian 13 is the reference host.
+For real devices, use **64-bit Linux** with a systemd user session, a **base SMLIGHT SLZB-07** running [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio) and **Bluetooth LE** for initial pairing. Debian 13 is the reference host.
 
 **Already running MatterScout?** [Update in place](#update) or [restore your network and pairings](docs/operations.md#move-to-another-linux-host) before starting on a new host.
 
-From the project directory, run the installer as your regular user.
+Download the [release checksums](https://github.com/8ff/MatterScout/releases/download/v0.1.0/SHA256SUMS) and **one installer** into an empty directory.
+
+| Machine | `uname -m` | [v0.1.0](https://github.com/8ff/MatterScout/releases/tag/v0.1.0) installer |
+| --- | --- | --- |
+| 64-bit Raspberry Pi or ROCK Pi S | `aarch64` | [Linux ARM64](https://github.com/8ff/MatterScout/releases/download/v0.1.0/matterscout-0.1.0-linux-arm64.run) |
+| Intel or AMD PC | `x86_64` | [Linux amd64](https://github.com/8ff/MatterScout/releases/download/v0.1.0/matterscout-0.1.0-linux-amd64.run) |
+
+On Debian, Raspberry Pi OS or Armbian, run these commands in that directory as your regular user.
 
 ```bash
-bash install.sh
+file="matterscout-0.1.0-linux-$(dpkg --print-architecture).run"
+sha256sum --check --strict --ignore-missing SHA256SUMS && bash "$file"
 ```
 
-The installer can ask for missing packages and USB access. It tests the image and starts a user service running the controller and border router together in rootless Podman. To skip compiling Rust, [verify and use a prebuilt installer](docs/installation.md#quick-install) from [GitHub Releases](https://github.com/8ff/MatterScout/releases) when available.
+The installer can ask for missing packages and USB access. It tests the image and starts a user service running the controller and border router together in rootless Podman. The [installation guide](docs/installation.md#quick-install) includes a terminal-only download, attestation verification and source installs.
 
 Open [the dashboard](http://127.0.0.1:5580/) on the gateway or use an [SSH tunnel](docs/operations.md#remote-dashboard-and-mcp) from another computer. Enter the code printed in your terminal. Use `~/.local/bin/matterscout login` for a new code. Choose **Add device** to [pair your first accessory](docs/dashboard.md#pair-a-device).
 

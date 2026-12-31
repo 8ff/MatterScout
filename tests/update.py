@@ -7,12 +7,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import runpy
 import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import tomllib
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -115,7 +117,23 @@ if real:
     target = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
 else:
     target = "0.10.0"
-name = f"matterscout-{target}-linux-amd64.run"
+host = os.uname()
+platforms = {"x86_64": "amd64", "aarch64": "arm64"}
+helper = runpy.run_path(ROOT / "deploy/update.py")
+for machine in ("x86_64", "aarch64", "armv7l", "riscv64"):
+    with patch("os.uname") as uname:
+        uname.return_value.sysname = "Linux"
+        uname.return_value.machine = machine
+        if machine in platforms:
+            assert helper["architecture"]() == platforms[machine]
+        else:
+            try:
+                helper["architecture"]()
+            except helper["UpdateError"]:
+                pass
+            else:
+                raise AssertionError("Unexpected architecture accepted")
+name = f"matterscout-{target}-linux-{platforms[host.machine]}.run"
 download = f"/8ff/MatterScout/releases/download/v{target}/"
 if real:
     directory = Path(sys.argv[1])
@@ -163,6 +181,10 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Release
     env = dict(HOME=str(home), OLD_IMAGE=PIN, NEW_IMAGE="b"*64, TARGET=target, TMPDIR=str(tmp),
                XDG_RUNTIME_DIR=str(runtime), SSL_CERT_FILE=str(cert), PATH=f"{commands}:/usr/bin:/bin")
 
+    publish()
+    other = "arm64" if host.machine == "x86_64" else "amd64"
+    metadata["assets"][0]["name"] = f"matterscout-{target}-linux-{other}.run"
+    assert "Expected exactly one" in run("update", "--check", rc=1) and requests == [API]
     publish()
     assert "update" in run("--help") and "--check" in run("update", "--help")
     run("update", "--force", rc=1)

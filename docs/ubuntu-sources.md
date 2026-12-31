@@ -1,0 +1,85 @@
+# Ubuntu sources for the Linux amd64 and arm64 images
+
+The [OpenThread base image](../Containerfile) includes Ubuntu 24.04 packages. This list covers all layers of the pinned runtime. The image also contains this index at `/usr/local/share/doc/matterscout/ubuntu-sources.md`. For the application, Rust crates and other runtime components, see [third-party notices](../THIRD_PARTY.md).
+
+Each link opens the matching source package description in the [Ubuntu snapshot archive](https://ubuntu.com/server/docs/how-to/software/snapshot-service/). It lists the source files and their checksums. Download the listed files from the same directory as the `.dsc`, or use `dget --download-only` from the Debian or Ubuntu `devscripts` package with the linked URL.
+
+| Source package | Version | Download |
+| --- | --- | --- |
+| acl | 2.3.2-1build1.1 | [acl_2.3.2-1build1.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/a/acl/acl_2.3.2-1build1.1.dsc) |
+| apt | 2.8.4ubuntu0.1 | [apt_2.8.4ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/a/apt/apt_2.8.4ubuntu0.1.dsc) |
+| attr | 1:2.5.2-1ubuntu0.1 | [attr_2.5.2-1ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/a/attr/attr_2.5.2-1ubuntu0.1.dsc) |
+| audit | 1:3.1.2-2.1ubuntu0.1 | [audit_3.1.2-2.1ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/a/audit/audit_3.1.2-2.1ubuntu0.1.dsc) |
+| base-files | 13ubuntu10.5 | [base-files_13ubuntu10.5.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/b/base-files/base-files_13ubuntu10.5.dsc) |
+| base-passwd | 3.6.3build1 | [base-passwd_3.6.3build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/b/base-passwd/base-passwd_3.6.3build1.dsc) |
+| bash | 5.2.21-2ubuntu4 | [bash_5.2.21-2ubuntu4.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/b/bash/bash_5.2.21-2ubuntu4.dsc) |
+| bzip2 | 1.0.8-5.1ubuntu0.1 | [bzip2_1.0.8-5.1ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/b/bzip2/bzip2_1.0.8-5.1ubuntu0.1.dsc) |
+| cdebconf | 0.271ubuntu3 | [cdebconf_0.271ubuntu3.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/c/cdebconf/cdebconf_0.271ubuntu3.dsc) |
+| coreutils | 9.4-3ubuntu6.3 | [coreutils_9.4-3ubuntu6.3.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/c/coreutils/coreutils_9.4-3ubuntu6.3.dsc) |
+| dash | 0.5.12-6ubuntu5 | [dash_0.5.12-6ubuntu5.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/d/dash/dash_0.5.12-6ubuntu5.dsc) |
+| db5.3 | 5.3.28+dfsg2-7 | [db5.3_5.3.28+dfsg2-7.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/d/db5.3/db5.3_5.3.28+dfsg2-7.dsc) |
+| debconf | 1.5.86ubuntu1 | [debconf_1.5.86ubuntu1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/d/debconf/debconf_1.5.86ubuntu1.dsc) |
+| debianutils | 5.17build1 | [debianutils_5.17build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/d/debianutils/debianutils_5.17build1.dsc) |
+| diffutils | 1:3.10-1ubuntu0.1 | [diffutils_3.10-1ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/d/diffutils/diffutils_3.10-1ubuntu0.1.dsc) |
+| dpkg | 1.22.6ubuntu6.6 | [dpkg_1.22.6ubuntu6.6.dsc](https://snapshot.ubuntu.com/ubuntu/20261214T210000Z/pool/main/d/dpkg/dpkg_1.22.6ubuntu6.6.dsc) |
+| e2fsprogs | 1.47.0-2.4~exp1ubuntu4.1 | [e2fsprogs_1.47.0-2.4~exp1ubuntu4.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/e/e2fsprogs/e2fsprogs_1.47.0-2.4~exp1ubuntu4.1.dsc) |
+| elfutils | 0.190-1.1ubuntu0.2 | [elfutils_0.190-1.1ubuntu0.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/e/elfutils/elfutils_0.190-1.1ubuntu0.2.dsc) |
+| findutils | 4.9.0-5build1 | [findutils_4.9.0-5build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/f/findutils/findutils_4.9.0-5build1.dsc) |
+| gcc-14 | 14.2.0-4ubuntu2~24.04.2 | [gcc-14_14.2.0-4ubuntu2~24.04.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/gcc-14/gcc-14_14.2.0-4ubuntu2~24.04.2.dsc) |
+| glibc | 2.39-0ubuntu8.13 | [glibc_2.39-0ubuntu8.13.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/glibc/glibc_2.39-0ubuntu8.13.dsc) |
+| gmp | 2:6.3.0+dfsg-2ubuntu6.1 | [gmp_6.3.0+dfsg-2ubuntu6.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/gmp/gmp_6.3.0+dfsg-2ubuntu6.1.dsc) |
+| gnupg2 | 2.4.4-2ubuntu17.7 | [gnupg2_2.4.4-2ubuntu17.7.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/gnupg2/gnupg2_2.4.4-2ubuntu17.7.dsc) |
+| gnutls28 | 3.8.3-1.1ubuntu3.6 | [gnutls28_3.8.3-1.1ubuntu3.6.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/gnutls28/gnutls28_3.8.3-1.1ubuntu3.6.dsc) |
+| grep | 3.11-4build1 | [grep_3.11-4build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/grep/grep_3.11-4build1.dsc) |
+| gzip | 1.12-1ubuntu3.2 | [gzip_1.12-1ubuntu3.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/g/gzip/gzip_1.12-1ubuntu3.2.dsc) |
+| hostname | 3.23+nmu2ubuntu2 | [hostname_3.23+nmu2ubuntu2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/h/hostname/hostname_3.23+nmu2ubuntu2.dsc) |
+| init-system-helpers | 1.66ubuntu1 | [init-system-helpers_1.66ubuntu1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/i/init-system-helpers/init-system-helpers_1.66ubuntu1.dsc) |
+| iproute2 | 6.1.0-1ubuntu6.4 | [iproute2_6.1.0-1ubuntu6.4.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/i/iproute2/iproute2_6.1.0-1ubuntu6.4.dsc) |
+| ipset | 7.19-1ubuntu2 | [ipset_7.19-1ubuntu2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/i/ipset/ipset_7.19-1ubuntu2.dsc) |
+| iptables | 1.8.10-3ubuntu2 | [iptables_1.8.10-3ubuntu2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/i/iptables/iptables_1.8.10-3ubuntu2.dsc) |
+| libassuan | 2.5.6-1build1 | [libassuan_2.5.6-1build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/liba/libassuan/libassuan_2.5.6-1build1.dsc) |
+| libbpf | 1.3.0-2ubuntu0.1 | [libbpf_1.3.0-2ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libb/libbpf/libbpf_1.3.0-2ubuntu0.1.dsc) |
+| libcap-ng | 0.8.4-2build2 | [libcap-ng_0.8.4-2build2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libc/libcap-ng/libcap-ng_0.8.4-2build2.dsc) |
+| libcap2 | 1:2.66-5ubuntu2.4 | [libcap2_2.66-5ubuntu2.4.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libc/libcap2/libcap2_2.66-5ubuntu2.4.dsc) |
+| libffi | 3.4.6-1build1 | [libffi_3.4.6-1build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libf/libffi/libffi_3.4.6-1build1.dsc) |
+| libgcrypt20 | 1.10.3-2ubuntu0.2 | [libgcrypt20_1.10.3-2ubuntu0.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libg/libgcrypt20/libgcrypt20_1.10.3-2ubuntu0.2.dsc) |
+| libgpg-error | 1.47-3build2.1 | [libgpg-error_1.47-3build2.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libg/libgpg-error/libgpg-error_1.47-3build2.1.dsc) |
+| libidn2 | 2.3.7-2build1.1 | [libidn2_2.3.7-2build1.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libi/libidn2/libidn2_2.3.7-2build1.1.dsc) |
+| libjsoncpp | 1.9.5-6build1 | [libjsoncpp_1.9.5-6build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libj/libjsoncpp/libjsoncpp_1.9.5-6build1.dsc) |
+| libmd | 1.1.0-2build1.1 | [libmd_1.1.0-2build1.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libm/libmd/libmd_1.1.0-2build1.1.dsc) |
+| libmnl | 1.0.5-2build1 | [libmnl_1.0.5-2build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libm/libmnl/libmnl_1.0.5-2build1.dsc) |
+| libnetfilter-conntrack | 1.0.9-6build1 | [libnetfilter-conntrack_1.0.9-6build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libn/libnetfilter-conntrack/libnetfilter-conntrack_1.0.9-6build1.dsc) |
+| libnfnetlink | 1.0.2-2build1 | [libnfnetlink_1.0.2-2build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libn/libnfnetlink/libnfnetlink_1.0.2-2build1.dsc) |
+| libnftnl | 1.2.6-2build1 | [libnftnl_1.2.6-2build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libn/libnftnl/libnftnl_1.2.6-2build1.dsc) |
+| libseccomp | 2.5.5-1ubuntu3.1 | [libseccomp_2.5.5-1ubuntu3.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libs/libseccomp/libseccomp_2.5.5-1ubuntu3.1.dsc) |
+| libselinux | 3.5-2ubuntu2.1 | [libselinux_3.5-2ubuntu2.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libs/libselinux/libselinux_3.5-2ubuntu2.1.dsc) |
+| libsemanage | 3.5-1build5 | [libsemanage_3.5-1build5.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libs/libsemanage/libsemanage_3.5-1build5.dsc) |
+| libsepol | 3.5-2build1 | [libsepol_3.5-2build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libs/libsepol/libsepol_3.5-2build1.dsc) |
+| libtasn1-6 | 4.19.0-3ubuntu0.24.04.2 | [libtasn1-6_4.19.0-3ubuntu0.24.04.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libt/libtasn1-6/libtasn1-6_4.19.0-3ubuntu0.24.04.2.dsc) |
+| libunistring | 1.1-2build1.1 | [libunistring_1.1-2build1.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libu/libunistring/libunistring_1.1-2build1.1.dsc) |
+| libxcrypt | 1:4.4.36-4build1 | [libxcrypt_4.4.36-4build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libx/libxcrypt/libxcrypt_4.4.36-4build1.dsc) |
+| libzstd | 1.5.5+dfsg2-2ubuntu0.1 | [libzstd_1.5.5+dfsg2-2ubuntu0.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/libz/libzstd/libzstd_1.5.5+dfsg2-2ubuntu0.1.dsc) |
+| lz4 | 1.9.4-1build1.1 | [lz4_1.9.4-1build1.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/l/lz4/lz4_1.9.4-1build1.1.dsc) |
+| mawk | 1.3.4.20240123-1build1 | [mawk_1.3.4.20240123-1build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/m/mawk/mawk_1.3.4.20240123-1build1.dsc) |
+| ncurses | 6.4+20240113-1ubuntu2.2 | [ncurses_6.4+20240113-1ubuntu2.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/n/ncurses/ncurses_6.4+20240113-1ubuntu2.2.dsc) |
+| netbase | 6.4 | [netbase_6.4.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/n/netbase/netbase_6.4.dsc) |
+| nettle | 3.9.1-2.2build1.1 | [nettle_3.9.1-2.2build1.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/n/nettle/nettle_3.9.1-2.2build1.1.dsc) |
+| npth | 1.6-3.1build1 | [npth_1.6-3.1build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/n/npth/npth_1.6-3.1build1.dsc) |
+| openssl | 3.0.13-0ubuntu3.18 | [openssl_3.0.13-0ubuntu3.18.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/o/openssl/openssl_3.0.13-0ubuntu3.18.dsc) |
+| p11-kit | 0.25.3-4ubuntu2.2 | [p11-kit_0.25.3-4ubuntu2.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/p/p11-kit/p11-kit_0.25.3-4ubuntu2.2.dsc) |
+| pam | 1.5.3-5ubuntu5.7 | [pam_1.5.3-5ubuntu5.7.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/p/pam/pam_1.5.3-5ubuntu5.7.dsc) |
+| pcre2 | 10.42-4ubuntu2.2 | [pcre2_10.42-4ubuntu2.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/p/pcre2/pcre2_10.42-4ubuntu2.2.dsc) |
+| perl | 5.38.2-3.2ubuntu0.7 | [perl_5.38.2-3.2ubuntu0.7.dsc](https://snapshot.ubuntu.com/ubuntu/20261214T210000Z/pool/main/p/perl/perl_5.38.2-3.2ubuntu0.7.dsc) |
+| procps | 2:4.0.4-4ubuntu3.3 | [procps_4.0.4-4ubuntu3.3.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/p/procps/procps_4.0.4-4ubuntu3.3.dsc) |
+| sed | 4.9-2ubuntu0.24.04.1 | [sed_4.9-2ubuntu0.24.04.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/s/sed/sed_4.9-2ubuntu0.24.04.1.dsc) |
+| sensible-utils | 0.0.22 | [sensible-utils_0.0.22.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/s/sensible-utils/sensible-utils_0.0.22.dsc) |
+| shadow | 1:4.13+dfsg1-4ubuntu3.2 | [shadow_4.13+dfsg1-4ubuntu3.2.dsc](https://snapshot.ubuntu.com/ubuntu/20261214T210000Z/pool/main/s/shadow/shadow_4.13+dfsg1-4ubuntu3.2.dsc) |
+| systemd | 255.4-1ubuntu8.19 | [systemd_255.4-1ubuntu8.19.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/s/systemd/systemd_255.4-1ubuntu8.19.dsc) |
+| sysvinit | 3.08-6ubuntu3 | [sysvinit_3.08-6ubuntu3.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/s/sysvinit/sysvinit_3.08-6ubuntu3.dsc) |
+| tar | 1.35+dfsg-3ubuntu0.5 | [tar_1.35+dfsg-3ubuntu0.5.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/t/tar/tar_1.35+dfsg-3ubuntu0.5.dsc) |
+| ubuntu-keyring | 2023.11.28.1 | [ubuntu-keyring_2023.11.28.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/u/ubuntu-keyring/ubuntu-keyring_2023.11.28.1.dsc) |
+| unminimize | 0.2.1 | [unminimize_0.2.1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/u/unminimize/unminimize_0.2.1.dsc) |
+| util-linux | 2.39.3-9ubuntu6.7 | [util-linux_2.39.3-9ubuntu6.7.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/u/util-linux/util-linux_2.39.3-9ubuntu6.7.dsc) |
+| xxhash | 0.8.2-2build1 | [xxhash_0.8.2-2build1.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/x/xxhash/xxhash_0.8.2-2build1.dsc) |
+| xz-utils | 5.6.1+really5.4.5-1ubuntu0.4 | [xz-utils_5.6.1+really5.4.5-1ubuntu0.4.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/x/xz-utils/xz-utils_5.6.1+really5.4.5-1ubuntu0.4.dsc) |
+| zlib | 1:1.3.dfsg-3.1ubuntu2.3 | [zlib_1.3.dfsg-3.1ubuntu2.3.dsc](https://snapshot.ubuntu.com/ubuntu/20261224T214108Z/pool/main/z/zlib/zlib_1.3.dfsg-3.1ubuntu2.3.dsc) |
