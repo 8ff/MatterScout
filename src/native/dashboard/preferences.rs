@@ -239,6 +239,10 @@ pub(super) fn render(
     notice: Option<super::Notice<'_>>,
 ) {
     appearance(html, data, csrf);
+    if data.demo {
+        html.push_str(r#"<section><div class="heading"><h2>Demo settings</h2></div><p class="quiet">Pairing, notifications and agent access are available on an installed gateway. The demo has no connection to your home.</p><a href="/setup">Set up your gateway</a></section>"#);
+        return;
+    }
     let (access_issue, notice) = match notice {
         Some(super::Notice::AccessWarning(_)) => (notice, None),
         _ => (None, notice),

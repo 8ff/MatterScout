@@ -88,7 +88,12 @@ pub(super) fn home(html: &mut String, data: &Snapshot, csrf: &str) {
         for card in cards {
             device(html, card, data, csrf);
         }
-        health(html, data.health);
+        if data.demo {
+            write!(html, r#"<article class="device health"><div class="top"><div class="identity"><h3><a href="/mesh">Thread gateway</a></h3><small>Sample network</small></div><span class="status">Demo</span><span class="icon">{}</span></div>
+<div class="metrics">Explore how the switch, light and sensors connect.</div><div class="foot"><a href="/mesh">View mesh {}</a></div></article>"#,icon("gateway"),icon("arrow")).unwrap();
+        } else {
+            health(html, data.health);
+        }
         html.push_str("</div>");
     } else if data.health.started.is_some() {
         html.push_str(r#"<div class="grid">"#);
@@ -191,6 +196,11 @@ fn device(html: &mut String, c: &Card, data: &Snapshot, csrf: &str) {
             continue;
         }
         metric(html, c, ep, text, latest);
+    }
+    if data.demo && c.paths.contains(&Path::Button(1)) && c.paths.contains(&Path::Button(2)) {
+        write!(html,r#"<form method="post" class="demo-press" action="/demo/press" aria-label="Simulate {}">
+<input type="hidden" name="csrf" value="{}"><input type="hidden" name="node" value="{}">
+<button name="button" value="1">Press 1</button><button name="button" value="2">Press 2</button></form>"#,escape(c.title()),escape(csrf),c.node).unwrap();
     }
     if c.readings.is_empty() && c.outlets.is_empty() {
         html.push_str(if c.pending {

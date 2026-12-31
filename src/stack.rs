@@ -152,13 +152,61 @@ pub fn thread_services() -> Result<String> {
     ot_query(&["srp", "server", "service"])
 }
 
+fn supported_radio(p: &Path) -> bool {
+    p.file_name().is_some_and(|s| {
+        s.as_encoded_bytes()
+            .starts_with(b"usb-SMLIGHT_SMLIGHT_SLZB-07_")
+    })
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) enum Setup {
+    Missing,
+    Multiple,
+    Access,
+    Detected,
+    Tunnel,
+    Recovery,
+}
+
+// Inspect the links without opening the serial port, which could reset a radio.
+fn count_radios(dir: &Path) -> std::io::Result<usize> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(0),
+        other => other?,
+    };
+    let mut count = 0;
+    for entry in entries {
+        if supported_radio(&entry?.path()) {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+fn visible_radios() -> std::io::Result<usize> {
+    if crate::container::enabled() {
+        return Path::new("/dev/slzb07").try_exists().map(usize::from);
+    }
+    count_radios(Path::new("/dev/serial/by-id"))
+}
+
+pub(crate) fn has_local_state() -> bool {
+    // A broken link, inaccessible folder or incomplete transfer needs review.
+    !matches!(fs::symlink_metadata("state"), Err(e) if e.kind() == ErrorKind::NotFound)
+}
+
+pub(crate) fn setup_status() -> Setup {
+    match visible_radios() {
+        Ok(0) => Setup::Missing,
+        Ok(1) if radio().is_ok() => Setup::Detected,
+        Ok(1) | Err(_) => Setup::Access,
+        Ok(_) => Setup::Multiple,
+    }
+}
+
 fn select_radio(paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
-    let mut matches = paths.filter(|p| {
-        p.file_name().is_some_and(|s| {
-            s.as_encoded_bytes()
-                .starts_with(b"usb-SMLIGHT_SMLIGHT_SLZB-07_")
-        })
-    });
+    let mut matches = paths.filter(|p| supported_radio(p));
     let port = matches
         .next()
         .context("No standard SMLIGHT SLZB-07 found in /dev/serial/by-id")?;
@@ -645,6 +693,29 @@ mod tests {
         assert!(fs::File::open(&native)?.try_lock().is_err());
         drop(guard);
         fs::File::open(native)?.try_lock()?;
+        Ok(())
+    }
+
+    #[test]
+    fn setup_counts_only_supported_radio_names_without_opening_ports() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("by-id");
+        assert_eq!(count_radios(&dir)?, 0);
+        fs::create_dir(&dir)?;
+        for (name, count) in [
+            ("usb-other", 0),
+            ("usb-SMLIGHT_SMLIGHT_SLZB-07Mg24_sample", 0),
+            ("usb-SMLIGHT_SMLIGHT_SLZB-07_first", 1),
+            ("usb-SMLIGHT_SMLIGHT_SLZB-07_second", 2),
+        ] {
+            // A dangling link is a visible but unusable radio, not an
+            // invitation to silently ignore it and select another stick.
+            std::os::unix::fs::symlink("unavailable", dir.join(name))?;
+            assert_eq!(count_radios(&dir)?, count);
+        }
+        let invalid = tmp.path().join("invalid");
+        fs::write(&invalid, "")?;
+        assert!(count_radios(&invalid).is_err());
         Ok(())
     }
 

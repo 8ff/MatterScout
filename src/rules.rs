@@ -10,6 +10,7 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 mod records;
 mod spec;
+pub(crate) use records::demo_change;
 use records::update;
 pub use records::{Change, Key, Origin, Record, change_at, records};
 pub(crate) use spec::Spec;

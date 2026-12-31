@@ -50,13 +50,14 @@ jobs:
       - name: Check packaging and simulate installation, upgrade and restart
         run: |
           cmp .containerignore .dockerignore
-          for script in matter-ai deploy/image-*; do
+          for script in get.sh matter-ai deploy/image-*; do
             sh -n "$script"
           done
           for script in install.sh tools/*.sh deploy/installer-header deploy/matterscout tests/*.sh tests/virtual-radio/*.sh; do
             bash -n "$script"
           done
           python3 -m compileall -q deploy tools tests
+          python3 -I tests/docs.py
           ./tests/installer.sh
           ./tests/launcher.sh
           python3 -I tests/update.py
@@ -92,6 +93,7 @@ jobs:
       - name: Exercise the release binary against the simulated accessory
         run: |
           cargo build --locked --release
+          python3 -I tests/download.py target/release/matter-gw
           ./target/release/matter-gw check
 
       - name: Check dashboard layouts with JavaScript disabled

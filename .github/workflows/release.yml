@@ -144,7 +144,7 @@ jobs:
           fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --target "$GITHUB_SHA" --title "MatterScout $tag" --generate-notes \
-            --notes "Linux x86-64 (amd64) and 64-bit Raspberry Pi or ROCK Pi (arm64). Choose the .run installer for your machine. Back up before upgrading. See [installation and verification](https://github.com/$GITHUB_REPOSITORY/blob/$tag/docs/installation.md#quick-install)." \
+            --notes "Start the [dashboard without hardware](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#try-it-without-hardware), [download just the binary](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#download-just-the-binary) or [install a gateway](https://github.com/$GITHUB_REPOSITORY/blob/$tag/docs/installation.md#quick-install). Choose amd64 for Intel and AMD PCs or arm64 for a 64-bit Raspberry Pi or ROCK Pi. Back up your gateway before [updating](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md#update)." \
             ./matterscout-* SHA256SUMS
           id=$(gh api "$api/releases" | jq -r --arg tag "$tag" '.[] | select(.draft and .tag_name == $tag) | .id')
           [[ $id =~ ^[0-9]+$ ]]

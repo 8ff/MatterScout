@@ -1,0 +1,38 @@
+/* Only the sample dashboard and the USB waiting page load this file. */
+.demo-banner,.usb-guide {
+  display:flex;align-items:center;gap:1rem;
+  border:1px solid var(--banner);border-radius:var(--radius);background:var(--paper)
+}
+.demo-banner{padding:1rem 1.25rem;margin-bottom:1.15rem}
+.demo-banner>svg{width:1.6rem;height:1.6rem;color:var(--accent);flex:none}
+.demo-banner strong{font-size:1.08rem}
+.demo-banner span{
+  display:inline-block;background:var(--tint);color:var(--accent);font-weight:620;
+  font-size:.9rem;margin-inline:.45rem;padding:.15rem .55rem;border-radius:.35rem
+}
+.demo-banner p,.usb-guide p{color:var(--muted)}
+.demo-banner p{margin-top:.25rem}
+.demo-press{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:.6rem}
+.demo-press button{flex:auto;background:var(--remote-tint);color:var(--remote);border:1px solid var(--control)}
+.demo-press button:hover{border-color:currentColor}
+.usb-guide{margin:clamp(1rem,8vh,6rem) auto;padding:clamp(1.25rem,3vw,2.15rem);max-width:46rem;gap:2rem}
+.usb-art{flex:none;display:grid;place-items:center;width:8rem;aspect-ratio:1;border-radius:50%;background:var(--tint)}
+.usb-art .product-art{width:95%;height:auto}
+.usb-guide h2{font-size:clamp(1.35rem,3vw,1.7rem)}
+.usb-guide p{margin-top:.8rem}
+.usb-guide strong{color:var(--ink)}
+.usb-label{margin-bottom:.6rem;font:600 .9rem var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+.usb-actions{display:flex;flex-wrap:wrap;align-items:center;column-gap:1rem;margin-bottom:.7rem}
+.usb-actions a svg{width:1.1rem;height:1.1rem}
+.usb-guide a{display:inline-flex;align-items:center;gap:.5rem;margin:1.35rem 1rem 0 0;min-height:2.75rem}
+.usb-guide a:last-child{margin-right:0}
+@media(max-width:38rem){
+  .demo-banner{align-items:start;padding:.9rem;gap:.65rem}
+  .demo-banner>svg{width:1.25rem;margin-top:.08rem}
+  .demo-banner span{margin:.3rem .25rem 0 0}
+  .demo-banner strong{display:block}
+  .usb-guide{flex-direction:column;gap:1.3rem;align-items:start}
+  .usb-art{width:6rem}
+  .usb-actions{display:block}
+  .usb-guide a{display:flex;justify-content:center;margin:1rem 0 0}
+}

@@ -5,6 +5,8 @@
 Use the Linux account that owns the gateway. Choose the column that matches
 your installation. **Only one controller may use the same identity or radio.**
 
+The [binary-only download](installation.md#standalone-binary) installs the native CLI at `~/.local/bin/matter-gw`. It uses `state/` relative to the working directory. It installs no service or `matter-ai` helper. Use `~/.local/bin/matter-gw auth login` for a configured native gateway.
+
 | | Packaged (`.run` or `./install.sh`) | Native (`cargo build`) |
 | --- | --- | --- |
 | CLI | `~/.local/bin/matterscout` from any directory | `./target/release/matter-gw` from the checkout |
@@ -110,6 +112,8 @@ your state directory and leaves the USB firmware alone. Rollback of the
 installed files cannot undo changes to device data. If recovery fails,
 keep the gateway stopped and [restore the matching backup](#move-to-another-linux-host).
 
+**Standalone download.** For an installation made with [get.sh](installation.md#standalone-binary), run `~/.local/bin/matter-gw update` and restart the foreground process. The built-in updater uses the latest stable release manifest and switches the link only after verifying the download and binary version. Previous versions and their notices stay in `~/.local/share/matterscout-native/`. This leaves the packaged gateway unchanged.
+
 **Native build.** Test the new revision in a separate checkout, then update
 the deployment directory. Preserve `state/`. Cleaning ignored files can erase
 it. Run `cargo build --release --locked` and
@@ -129,7 +133,7 @@ DEST=operator@gateway.example
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:5580:127.0.0.1:5580 "$DEST"
 ```
 
-Request a browser sign-in code **on the gateway host** using the command in
+For the setup dashboard, open [the forwarded port](http://127.0.0.1:5580/) directly. For a running gateway, request a browser sign-in code **on the gateway host** using the command in
 the table above, then open [the local dashboard](http://127.0.0.1:5580/).
 The tunnel also carries [MCP](agents.md) at `http://127.0.0.1:5580/mcp`.
 Agents use separate credentials. The packaged installation publishes only
@@ -267,9 +271,14 @@ Never merge two state directories or start two copies of the same identity.
    )
    ```
 
-5. **Move the same USB radio.** For a package, run the [installer](installation.md)
-   with `--no-start` and [check the transferred archive](#check-a-packaged-backup-offline).
-   Run `systemctl --user daemon-reload` followed by
+5. **Move the same USB radio.** For a package, install the service without starting it.
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway --no-start
+   ```
+
+   [Check the transferred archive](#check-a-packaged-backup-offline). After it passes,
+   run `systemctl --user daemon-reload` followed by
    `systemctl --user enable --now matterscout.service`. For a native build,
    use `./target/release/matter-gw check-state` followed by
    `./target/release/matter-gw serve`. Never run `init` to restore a network.
@@ -288,6 +297,7 @@ To roll back, stop the new controller and router before moving the stick back.
 
 | Symptom | Check |
 | --- | --- |
+| No USB stick detected | The Docker trial has no USB access. Use the [gateway installer](installation.md#quick-install) for real devices. If an installed gateway starts without its radio, reconnect the same stick. The waiting page retries automatically. When it closes, allow a minute for Thread to start, then refresh the dashboard. |
 | No SLZB-07 or permission denied | Check the base model, firmware and [serial permissions](installation.md). Temporary ACLs disappear on unplug. A user manager started before a group change needs to restart. |
 | Container won't start | Check rootless Podman, crun, slirp4netns, `/dev/net/tun` and port 5580. Native mode also needs port 8081. Stop the old gateway before switching modes. |
 | Unexpected container or mount | Use the account that installed the gateway. Check the image pin, container name, labels and data paths. The launcher refuses to replace an active or unrelated container. |

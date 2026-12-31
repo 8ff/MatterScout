@@ -28,4 +28,4 @@ containers and temporary state are removed on exit.
 The radios exchange simulated frames on private loopback. No host ports,
 USB devices, Bluetooth bus or existing gateway data are shared. The peer
 implements Thread and SRP only. For Matter pairing and rule behavior, run
-[the accessory simulator](../../docs/installation.md#try-the-simulator).
+[the accessory simulator](../../TESTING.md#testing-matterscout).

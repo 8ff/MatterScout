@@ -35,6 +35,7 @@ impl Gateway<'_> {
         let cards = self.cards(labels.unwrap_or_default());
         let rules = (self.records)();
         Snapshot {
+            demo: false,
             access: Default::default(),
             cards,
             settings: self.settings.view(),

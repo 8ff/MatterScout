@@ -236,10 +236,13 @@ pub(super) fn device_page(html: &mut String, data: &Snapshot, c: &Card, token: &
         escape(c.title())
     )
     .unwrap();
-    if !c.name.is_empty() && c.name != c.title() && (!c.label.name.is_empty() || data.preview) {
+    if !c.name.is_empty()
+        && c.name != c.title()
+        && (!c.label.name.is_empty() || data.preview || data.demo)
+    {
         write!(html, "<small>{}</small>", escape(&c.name)).unwrap();
     }
-    if data.preview && !c.label.room.is_empty() {
+    if (data.preview || data.demo) && !c.label.room.is_empty() {
         write!(html, "<small>Room · {}</small>", escape(&c.label.room)).unwrap();
     }
     write!(html, r#"</div><span class="status">{status}</span></div>"#).unwrap();
@@ -248,11 +251,11 @@ pub(super) fn device_page(html: &mut String, data: &Snapshot, c: &Card, token: &
     } else {
         reports(html, c, data.preview, token);
     }
-    if !data.preview {
+    if !data.preview && !data.demo {
         tools(html, c, token);
     }
     html.push_str("</article>");
-    if !data.preview && !data.labels_error {
+    if !data.preview && !data.demo && !data.labels_error {
         settings(html, data, c, token);
     }
     html.push_str("</div></section>");

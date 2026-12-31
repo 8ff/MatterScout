@@ -7,6 +7,7 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && touch src/main.rs && cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 COPY src/ src/
+COPY get.sh ./
 COPY deploy/matter-gw.service deploy/matter-gw.service
 # Keep dependencies warm when building a newer revision in the same checkout.
 RUN --mount=type=cache,target=/build/target,id=matterscout-cargo,sharing=locked \
@@ -34,7 +35,7 @@ LABEL org.opencontainers.image.title="MatterScout" \
       org.opencontainers.image.source="https://github.com/8ff/MatterScout" \
       org.opencontainers.image.documentation="https://github.com/8ff/MatterScout#try-it-without-hardware" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.version="0.1.0"
+      org.opencontainers.image.version="0.1.1"
 WORKDIR /work
 RUN rm -f /etc/s6-overlay/s6-rc.d/user/contents.d/otbr-web \
     && mkdir -p /work/state /host /usr/local/libexec /usr/local/share/doc/matterscout \
@@ -44,4 +45,5 @@ ENV OT_REST_LISTEN_ADDR=127.0.0.1 OT_INFRA_IF=tap0 OT_LOG_LEVEL=4 \
     OT_RCP_DEVICE="spinel+hdlc+uart:///dev/slzb07?uart-baudrate=460800&uart-flow-control&uart-exclusive" \
     S6_CMD_WAIT_FOR_SERVICES_MAXTIME=60000
 ENTRYPOINT ["/usr/local/bin/matterscout-entrypoint"]
-CMD ["container-start"]
+# Start the web UI. The host launcher supplies the radio and state for live operation.
+CMD ["start"]

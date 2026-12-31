@@ -78,6 +78,7 @@ cp -R "$bundle/payload/usr/local/share/doc/matterscout" "$tmp/$platform/notices"
 (cd "$tmp/$platform" && ./matter-gw check)
 tar --sort=name --mtime="@$mtime" --owner=0 --group=0 --numeric-owner \
     -C "$tmp" -cf - "$platform" | gzip -n > "$tmp/$native"
+python3 -I "$src/tests/download.py" "$binary" "$tmp/$native"
 
 # Use the same runtime stage as a full build. Include only our compiled
 # application, notices and setup scripts. Podman fetches OTBR from upstream.
@@ -95,6 +96,7 @@ image=$(<"$tmp/image-id")
 [[ $(podman --remote=false image inspect --format '{{.Os}}/{{.Architecture}}' "$image") == "linux/$arch" ]]
 run=(podman --remote=false run --rm --pull=never --network=none --http-proxy=false --cap-drop=all)
 "${run[@]}" "$image" check
+python3 -I "$src/tests/webui.py" podman "$image"
 # The format string is interpreted by dpkg-query.
 # shellcheck disable=SC2016
 "${run[@]}" --entrypoint /usr/bin/dpkg-query "$image" -W '-f=${source:Package} ${source:Version}\n' |

@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/images/cover.jpg" alt="MatterScout · Local control for Matter over Thread" width="100%"></h1>
 
 <p align="center">
-  <a href="#try-it-without-hardware"><strong>Try&nbsp;it</strong></a>&nbsp;·&nbsp;<a href="#install">Install</a>&nbsp;·&nbsp;<a href="#update">Update</a>&nbsp;·&nbsp;<a href="#device-support">Device&nbsp;support</a>
+  <a href="#try-it-without-hardware"><strong>Try&nbsp;it</strong></a>&nbsp;·&nbsp;<a href="#download-just-the-binary">Binary</a>&nbsp;·&nbsp;<a href="#run-a-gateway-with-real-devices">Install</a>&nbsp;·&nbsp;<a href="#update">Update</a>&nbsp;·&nbsp;<a href="#device-support">Device&nbsp;support</a>
   &emsp;
   <a href="docs/rules.md">Rules</a>&nbsp;·&nbsp;<a href="docs/agents.md">MCP</a>&nbsp;·&nbsp;<a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -12,57 +12,67 @@ The Rust controller runs locally. Switches, motion timers and door rules keep wo
 
 Manage rules in a dashboard that works without JavaScript, or give a trusted agent access through the [Model Context Protocol (MCP)](docs/agents.md). [Slack notifications](docs/notifications.md) are optional and require internet access.
 
-[![MatterScout dashboard with switches, sensor readings, a countdown and Thread radio health](docs/images/dashboard.png)](docs/dashboard.md)
-
 ## Try it without hardware
 
-Run one command with Docker on **x86-64 or ARM64 Linux**, including a Raspberry Pi with a 64-bit OS. You can replace `docker` with `podman`. The [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) includes the controller and border router. No Rust build, USB access or account is needed for the trial.
+On **x86-64 or ARM64 Linux**, including 64-bit Raspberry Pi OS and Armbian, run the command below. You can replace `docker` with `podman`. The dashboard works without a USB stick, Bluetooth or a GitHub account.
 
 ```sh
-docker run --rm --network none --cap-drop ALL ghcr.io/8ff/matterscout:latest check
+docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
-The simulator pairs a virtual accessory, presses a button, tests a motion timer and reconnects after a power cycle. Look for **Passed**. It uses IPv6 loopback, removes its temporary data and exits. It opens no dashboard or host ports.
+Open **[http://127.0.0.1:5580/](http://127.0.0.1:5580/)** on the same computer. If you're running on a Pi, [forward the port over SSH](docs/operations.md#remote-dashboard-and-mcp) from your laptop. Keep the terminal open.
 
-**No container engine?** [Run the standalone binary](docs/installation.md#try-the-simulator) or [preview the dashboard](docs/dashboard.md). Developers can also [build from source](docs/installation.md#build-and-test).
+1. You'll see **No USB stick detected**. This command shares no USB devices with the container, even if one is plugged into the host.
+2. Choose **Try sample devices**. On **Wall switch**, choose **Press 1** to turn the light off and **Press 2** to turn it back on. Open **Events** to see what happened.
+3. Press Ctrl+C in the terminal to stop. Sample changes disappear when the process exits.
+
+[![MatterScout dashboard with switches, sensor readings, a countdown and Thread radio health](docs/images/dashboard.png)](docs/dashboard.md)
 
 ## Install
 
-For real devices, use **64-bit Linux** with a systemd user session, a **base SMLIGHT SLZB-07** running [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio) and **Bluetooth LE** for initial pairing. Debian 13 is the reference host.
+### Download just the binary
 
-**Already running MatterScout?** [Update in place](#update) or [restore your network and pairings](docs/operations.md#move-to-another-linux-host) before starting on a new host.
+Run as your regular user on x86-64 or ARM64 GNU/Linux. The [download script](get.sh) selects the latest stable release, checks its SHA-256 checksum and installs `~/.local/bin/matter-gw`. It leaves services and USB devices alone.
 
-Download the [release checksums](https://github.com/8ff/MatterScout/releases/download/v0.1.0/SHA256SUMS) and **one installer** into an empty directory.
-
-| Machine | `uname -m` | [v0.1.0](https://github.com/8ff/MatterScout/releases/tag/v0.1.0) installer |
-| --- | --- | --- |
-| 64-bit Raspberry Pi or ROCK Pi S | `aarch64` | [Linux ARM64](https://github.com/8ff/MatterScout/releases/download/v0.1.0/matterscout-0.1.0-linux-arm64.run) |
-| Intel or AMD PC | `x86_64` | [Linux amd64](https://github.com/8ff/MatterScout/releases/download/v0.1.0/matterscout-0.1.0-linux-amd64.run) |
-
-On Debian, Raspberry Pi OS or Armbian, run these commands in that directory as your regular user.
-
-```bash
-file="matterscout-0.1.0-linux-$(dpkg --print-architecture).run"
-sha256sum --check --strict --ignore-missing SHA256SUMS && bash "$file"
+```sh
+curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh
 ```
 
-The installer can ask for missing packages and USB access. It tests the image and starts a user service running the controller and border router together in rootless Podman. The [installation guide](docs/installation.md#quick-install) includes a terminal-only download, attestation verification and source installs.
+To open the same [dashboard](http://127.0.0.1:5580/), run the binary from an empty directory. A configured native gateway resumes from its own directory.
 
-Open [the dashboard](http://127.0.0.1:5580/) on the gateway or use an [SSH tunnel](docs/operations.md#remote-dashboard-and-mcp) from another computer. Enter the code printed in your terminal. Use `~/.local/bin/matterscout login` for a new code. Choose **Add device** to [pair your first accessory](docs/dashboard.md#pair-a-device).
+```sh
+~/.local/bin/matter-gw
+```
 
-[Installation and radio setup](docs/installation.md) · [Run on a dedicated machine](docs/installation.md#start-at-boot) · [Troubleshooting](docs/operations.md#troubleshooting)
+### Run a gateway with real devices
+
+Use a **base [SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07)** with [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio), Bluetooth LE for pairing and a Linux systemd user session. Debian 13 is the reference host. The [installation guide](docs/installation.md#quick-install) covers 64-bit Raspberry Pi and ROCK Pi S boards, manual downloads and build verification.
+
+**Moving an existing home?** [Restore your network and pairings](docs/operations.md#move-to-another-linux-host) before installing. A fresh installation with the radio attached creates a new Thread network.
+
+Stop the trial with Ctrl+C, connect the stick and run this as your regular user on the gateway.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway
+```
+
+The installer can ask for missing packages and USB access. It starts the controller and border router together in rootless Podman as a user service. On a fresh host without a stick, it opens the setup page instead. Stop it with Ctrl+C and rerun the command with the stick connected.
+
+Open [the dashboard](http://127.0.0.1:5580/) locally or through an [SSH tunnel](docs/operations.md#remote-dashboard-and-mcp) and enter the one-time code from the terminal. Run `~/.local/bin/matterscout login` for a new code. Choose **Add device** to [pair your first accessory](docs/dashboard.md#pair-a-device).
+
+[Start at boot](docs/installation.md#start-at-boot) · [Troubleshooting](docs/operations.md#troubleshooting) · [Build from source](docs/installation.md#build-and-test)
 
 ## Update
 
-Run `matterscout update --check` to see whether a newer stable release is available. After [backing up the gateway](docs/operations.md#back-up-the-gateway), run the following command as the user who installed it.
+For a managed gateway, [make a backup](docs/operations.md#back-up-the-gateway), then run this as the user who installed it.
 
-```bash
-matterscout update
+```sh
+~/.local/bin/matterscout update
 ```
 
-The updater verifies the download and runs the simulator before switching versions. A running gateway restarts briefly. A stopped gateway stays stopped. MatterScout checks GitHub only when you ask.
+The updater verifies the latest stable release and tests it before switching. A running gateway restarts briefly. A stopped gateway stays stopped. If `~/.local/bin` is on your `PATH`, use `matterscout update`.
 
-If `~/.local/bin` is outside your `PATH`, use `~/.local/bin/matterscout update`. See the [upgrade guide](docs/operations.md#update-an-installation) for older launchers, native builds and recovery.
+For a [standalone binary installed with get.sh](#download-just-the-binary), run `~/.local/bin/matter-gw update` and restart it. For the container trial, rerun the [Docker command](#try-it-without-hardware). See [updates and recovery](docs/operations.md#update-an-installation) for details.
 
 ## Device support
 
@@ -81,7 +91,7 @@ The [tested models](docs/dashboard.md#tested-models) include five IKEA accessori
 
 ## Make two devices work together
 
-In **Rules → Devices and examples**, find a contact sensor that lists `opened` and a light or plug that lists `turn_on`. Paste this example into **Rules → New rule**. Replace `Entry door` and `Entry light` with the exact names shown there, including the output number if the plug has several outlets.
+Once you’ve paired a contact sensor and a light or plug, open **Rules → Devices and examples**. Find the sensor that lists `opened` and a light or plug that lists `turn_on`. Paste this example into **Rules → New rule**. Replace `Entry door` and `Entry light` with the exact names shown there, including the output number if the plug has several outlets.
 
 ```json
 {

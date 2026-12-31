@@ -69,7 +69,7 @@ def check_build_inputs(tree, names):
         raise SystemExit("Use a deny-by-default container context with explicit inclusions.")
     expected = {n for n in names if n.startswith(("src/", "deploy/notices/"))}
     expected.discard("src/native/trust/README.md")
-    expected.update({"Containerfile", "Cargo.toml", "Cargo.lock", "LICENSE", "THIRD_PARTY.md",
+    expected.update({"Containerfile", "Cargo.toml", "Cargo.lock", "get.sh", "LICENSE", "THIRD_PARTY.md",
                      "deploy/image-cli", "deploy/image-entrypoint", "deploy/matter-gw.service",
                      "tools/rust_notices.py", "docs/ubuntu-sources.md"})
     if matching_files(tree, (s[1:] for s in rules[1:])) != expected:

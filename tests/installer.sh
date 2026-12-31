@@ -102,8 +102,13 @@ case "$cmd" in
                     echo 0.2.0
                 else [[ $2 == exists && $3 == "$IMAGE" && $FAULT != missing ]]; fi ;;
             run)
-                [[ $* == *"--network=none"* && $* == *"--pull=never"* ]]
-                [[ $* == *"--cap-drop=all"* && $* == *"$IMAGE check" ]]
+                [[ $* == *"--cap-drop=all"* && $* == *"--pull=never"* ]]
+                if [[ ${!#} == "$IMAGE" ]]; then
+                    [[ $* == *"--network=slirp4netns"* && $* == *"--read-only"* ]]
+                    [[ $* == *"--publish 127.0.0.1:5580:5580"* ]]
+                else
+                    [[ $* == *"--network=none"* && $* == *"$IMAGE check" ]]
+                fi
                 [[ $* != *--volume* && $* != *--device* && $FAULT != check ]] ;;
             tag) [[ $2 == "$IMAGE" && $3 == "localhost/matterscout:$IMAGE" ]] ;;
             *) exit 99 ;;
@@ -264,7 +269,7 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
         ]
         assert stat.S_IMODE(base.stat().st_mode) == 0o700
 
-    assert "--check" in run("--help")[1]
+    assert "setup dashboard" in run("--help")[1]
     run("--unknown-flag", rc=2)
     run("--update", rc=1)
     run("--update", "a"*64, "0.2.0", rc=1)
@@ -278,6 +283,12 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     calls, output = run("--check")
     assert "Check passed" in output and "podman --remote=false build" in calls
     assert all(c not in calls for c in ["systemctl", "busctl", "launcher ", " tag "])
+    # No stick in a fresh checkout starts the default image with just its web port.
+    calls, output = run()
+    assert "No USB stick detected" in output and "http://127.0.0.1:5580/" in output
+    assert "--publish 127.0.0.1:5580:5580" in calls
+    assert not any(c in calls for c in ["systemctl", "busctl", "launcher ", " tag ", " check"])
+    assert not list(home.iterdir())
     link = pkg / "src/linked.rs"
     link.symlink_to("../state/private")
     calls, output = run("--check", rc=1)
@@ -292,6 +303,8 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     assert "Check passed" in run("--check")[1]
     payload.chmod(0o700)
     assert "Check passed" in run("--check")[1]
+    write(payload, '#!/usr/bin/env bash\nset -eu\nif [[ ${1:-} == --version ]]; then exit 0; fi\n'
+                   '[[ $# == 0 && $PWD == "$TMPDIR"/* && ! -e state ]]\necho setup-page\n', 0o755)
     # Exercise the same self-extracting header as the release with a tiny,
     # inert package. A truncated download must fail before invoking Podman.
     buffer = io.BytesIO()
@@ -311,6 +324,11 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     assert "podman " not in run("--check", fault="arm64", script=package, rc=1)[0]
     assert "Check passed" in run("--check", script=package)[1]
     assert "--no-start" in run("--help", script=package)[1]
+    for tty in (False, True):
+        calls, output = run(script=package, tty=tty)
+        assert "No USB stick detected" in output and "setup-page" in output
+        assert not any(c in calls for c in ["systemctl", "busctl", "launcher ", "podman "])
+        assert not list(home.iterdir())
     package.write_bytes(header + body[:-1])
     calls, output = run("--check", script=package, rc=1)
     assert "download is damaged" in output and "podman " not in calls

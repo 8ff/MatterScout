@@ -19,15 +19,19 @@ The first command runs the default Rust suite. The second pairs a simulated acce
 
 ## Package checks
 
-Run the host tests from the project root with Bash, GNU coreutils, OpenSSL and Python 3.11+. They use temporary homes, mock services and simulated devices. They never start a gateway in your account.
+Run the host tests from the project root with Bash, GNU coreutils, diffutils, OpenSSL and Python 3.11+. They use temporary homes, mock services and simulated devices. They never start a gateway in your account. The documentation test checks local links and parses JSON and shell examples without running them.
 
 ```bash
+python3 -I tests/docs.py
+python3 -I tests/download.py
 ./tests/installer.sh
 ./tests/launcher.sh
 python3 -I tests/update.py
 ```
 
-The [updater test](tests/update.py) starts a temporary HTTPS server on loopback with a short-lived test certificate. It checks version ordering, a metadata-only check, redirects, unavailable releases, invalid certificates, incomplete downloads and checksum failures. The [installer tests](tests/installer.sh) cover migration from the previous launcher, local edits, a changed image or service, stopped upgrades and recovery after failed restarts.
+The [binary download test](tests/download.py) supplies local x86-64 and ARM64 release fixtures. Its optional argument exercises the embedded updater after a debug build. The [updater test](tests/update.py) starts a temporary HTTPS server on loopback with a short-lived test certificate. It checks version ordering, a metadata-only check, redirects, unavailable releases, invalid certificates, incomplete downloads and checksum failures. The [installer tests](tests/installer.sh) cover migration from the previous launcher, local edits, a changed image or service, stopped upgrades and recovery after failed restarts.
+
+To test the first browser visit against a locally built image, run `python3 -I tests/webui.py podman IMAGE_ID` or `python3 -I tests/webui.py docker IMAGE_NAME`. The test uses an ephemeral loopback port, exercises sample power and button controls, and checks that Ctrl+C stops the default command.
 
 On x86-64 or ARM64 Linux with rootless Podman, run `./install.sh --check` to build the real container and exercise the accessory simulator. This can take time on a cold cache. For startup and recovery, follow the [virtual Thread radio checks](tests/virtual-radio/README.md). They boot the packaged image twice with simulated radios, check the dashboard and Thread service registration, and ensure that unmarked empty state is rejected. These checks cover different layers. The virtual radios test Thread networking. The accessory simulator tests Matter.
 
@@ -69,11 +73,11 @@ Before publishing, test installation and backup recovery on a dedicated machine.
 The [Linux release workflow](.github/workflows/release.yml) rehearses packaging on pushes to `main` and under **Actions → Linux release → Run workflow**. The [native builds](.github/workflows/package.yml) run on separate amd64 and arm64 runners. They test the native executable, OCI archive in Docker, Podman installation check and updater. Actions compares the two source archives and assembles a short-lived artifact with the combined checksums. Only pushing a matching stable tag in `8ff/MatterScout` publishes a release.
 
 1. Review the release diff, especially changes to installation, state formats and workflows. Choose a new stable version, update `Cargo.toml`, `Cargo.lock`, the image label, README download links and the installation examples together. Merge to `main` and check both workflows on that commit.
-2. From the tested commit on `main`, push a single tag of the form `vMAJOR.MINOR.PATCH`. For example, the following commands **publish 0.1.0** after all release checks pass.
+2. From the tested commit on `main`, push a single tag of the form `vMAJOR.MINOR.PATCH`. For example, the following commands **publish 0.1.1** after all release checks pass.
 
    ```bash
-   git tag v0.1.0
-   git push origin refs/tags/v0.1.0
+   git tag v0.1.1
+   git push origin refs/tags/v0.1.1
    ```
 
 3. Watch the tag run. It checks that the commit is on `main`, reruns [CI](.github/workflows/ci.yml), builds and tests the package, and records GitHub build attestations. Only the release publisher can write to the repository. It uploads a draft and checks GitHub's SHA-256 digests before publishing. The workflow uses the built-in GitHub token. No personal token or signing key belongs in the repository.

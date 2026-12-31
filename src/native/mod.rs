@@ -57,6 +57,7 @@ pub use live::Command;
 pub(crate) use live::{check_state, initialize_empty_store, serve, validate_service_store};
 pub(crate) use qr::decode_worker;
 pub(crate) use store::validate_bindings;
+pub(crate) use web::demo;
 
 use std::{
     fs::Permissions,

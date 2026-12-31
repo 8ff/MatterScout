@@ -357,15 +357,19 @@ pub(super) fn diagram(html: &mut String, data: &Snapshot, survey: Option<&Survey
     } else {
         ("/mesh?refresh=live", "Start live")
     };
-    write!(html, r#"<section class="radio"><div class="heading"><h2>Thread mesh</h2><span class="summary">{captured}</span>"#).unwrap();
-    if live {
+    let caption_time = if data.demo { "Sample map" } else { &captured };
+    write!(html, r#"<section class="radio"><div class="heading"><h2>Thread mesh</h2><span class="summary">{caption_time}</span>"#).unwrap();
+    if live && !data.demo {
         write!(
             html,
             r#"<span class="map-status">Live · {interval} s</span>"#
         )
         .unwrap();
     }
-    write!(html, r#"<div class="map-controls"><a class="refresh" href="{manual}">{} Refresh</a><a class="refresh watch" href="{toggle}">{} {caption}</a></div></div>"#, icon("refresh"), icon(if live {"pause"} else {"signal"})).unwrap();
+    if !data.demo {
+        write!(html, r#"<div class="map-controls"><a class="refresh" href="{manual}">{} Refresh</a><a class="refresh watch" href="{toggle}">{} {caption}</a></div>"#, icon("refresh"), icon(if live {"pause"} else {"signal"})).unwrap();
+    }
+    html.push_str("</div>");
     let Some(mesh) = &survey.mesh else {
         let (status, hint) = if data.refresh_paused {
             (
@@ -432,7 +436,9 @@ pub(super) fn diagram(html: &mut String, data: &Snapshot, survey: Option<&Survey
     html.push_str("</div>");
     changes_since_survey(html, data, survey);
     html.push_str(r#"<p class="hint">"#);
-    if survey.loading && !data.refresh_paused {
+    if data.demo {
+        html.push_str("This sample shows how devices connect to the Thread network. Select a device to see its details.");
+    } else if survey.loading && !data.refresh_paused {
         html.push_str(r#"<span role="status">Reading Thread links… Battery devices can take a moment to reply. This page updates automatically.</span>"#);
     } else if data.refresh_paused {
         html.push_str("Live view paused. Select Refresh to check again.");

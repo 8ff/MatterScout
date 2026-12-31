@@ -47,7 +47,8 @@ use zeroize::Zeroizing;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Test a complete local controller restart against a simulated accessory.
+    /// Internal packaging test against the isolated simulated accessory.
+    #[command(hide = true)]
     Check,
     /// Show Thread service registrations. A lease can outlive a device.
     Registrations,

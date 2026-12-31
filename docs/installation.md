@@ -1,6 +1,6 @@
 # Install MatterScout on Linux
 
-[Quick install](#quick-install) · [Radio setup](#prepare-the-usb-radio) · [Try the simulator](#try-the-simulator) · [Migrate a gateway](operations.md#move-to-another-linux-host) · [Native builds](#build-and-test)
+[Quick install](#quick-install) · [Radio setup](#prepare-the-usb-radio) · [Try the dashboard](#try-the-dashboard) · [Binary only](#standalone-binary) · [Migrate a gateway](operations.md#move-to-another-linux-host) · [Native builds](#build-and-test)
 
 The packaged gateway runs the Rust controller and OpenThread Border Router (OTBR) in one rootless container. Your Linux account owns the service, settings and device records. The dashboard works with JavaScript turned off.
 
@@ -12,37 +12,51 @@ Use a regular account in a systemd user session on **64-bit Linux**. Debian 13 i
 
 Run `uname -m` to select the right download. Use `arm64` for `aarch64` (64-bit Raspberry Pi OS or Armbian on a ROCK Pi S) and `amd64` for `x86_64` (Intel or AMD). A 32-bit user space such as `armhf` requires a 64-bit OS installation. On memory-constrained boards, choose the prebuilt installer to avoid a local Rust build.
 
+**Install the latest stable gateway** as your regular user. The [download script](../get.sh) detects your CPU, verifies the release file against `SHA256SUMS`, then runs the matching installer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway
+```
+
+If there is no supported stick on a fresh host, the installer starts the [setup dashboard](#try-the-dashboard) in the foreground. It leaves the gateway uninstalled. Press Ctrl+C, connect the prepared radio and rerun the command to install.
+
+This shortcut runs a shell script from the project's main branch and trusts the same GitHub repository for the file and its checksum. To inspect the download first or verify an attestation, use the manual steps below. [Skip ahead to sign in](#after-installation) if you already ran the installer.
+
+### Manual download
+
 **Prebuilt installer.** Download your `.run` file and `SHA256SUMS` from [GitHub Releases](https://github.com/8ff/MatterScout/releases) into a new directory. On Debian-based systems you can download and verify both files over SSH with the following commands. Substitute your release number if necessary.
 
 ```bash
 (
   set -eu
-  version=0.1.0
+  version=0.1.1
   release="https://github.com/8ff/MatterScout/releases/download/v$version"
   file="matterscout-$version-linux-$(dpkg --print-architecture).run"
   mkdir "matterscout-$version"
   cd "matterscout-$version"
   curl -fsSLO "$release/$file"
   curl -fsSLO "$release/SHA256SUMS"
-  sha256sum --check --strict --ignore-missing SHA256SUMS
+  grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
 )
 ```
 
-Confirm the installer reports `OK`. Stop if the file is missing or fails verification. Change into the download directory, such as `cd matterscout-0.1.0`. You can also verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) with a current, signed-in GitHub CLI.
+Confirm the installer reports `OK`. Stop if the file is missing or fails verification. Change into the download directory, such as `cd matterscout-0.1.1`. You can also verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) with a current, signed-in GitHub CLI.
 
 ```bash
-gh attestation verify "matterscout-0.1.0-linux-$(dpkg --print-architecture).run" \
-  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.0 \
+gh attestation verify "matterscout-0.1.1-linux-$(dpkg --print-architecture).run" \
+  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.1 \
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
 
 Run the verified installer as your regular user.
 
 ```bash
-bash "matterscout-0.1.0-linux-$(dpkg --print-architecture).run"
+bash "matterscout-0.1.1-linux-$(dpkg --print-architecture).run"
 ```
 
 **From source.** Alternatively, clone the repository or choose **Code → Download ZIP** and extract the archive. From the directory containing `Cargo.toml`, run `bash install.sh`. The first run downloads a Rust build image and compiles the locked dependencies. Both installation methods use rootless Podman and download the pinned router image on first use. Run the installer without `sudo`.
+
+### After installation
 
 The installer checks for missing packages and offers to install them with `sudo apt-get` on interactive Debian systems. It runs the simulator in isolation, installs the launcher and user service, then waits for the dashboard. Only a first install with no existing state directory creates an independent Thread network. The installer creates a one-time `state/.starting` marker. A restart with missing data stops for recovery. The installer leaves existing gateway data in place.
 
@@ -67,37 +81,65 @@ Check **Devices** for the radio, then choose **Add device**. [Pair a device](das
 
 Run `~/.local/bin/matterscout status` to check the network and devices. Use `journalctl --user -u matterscout.service -n 50` for local troubleshooting. [Protect private data](../SECURITY.md) when asking for help.
 
-Append `--no-start` to either installer command to stage a stopped installation without enabling the service. This skips the hardware checks. Stop an active installation before staging. Restore an existing gateway before invoking either installer for the first time. When ready, use `systemctl --user daemon-reload && systemctl --user enable --now matterscout.service`. For [upgrades](operations.md#update-an-installation), back up first. The installer checks the previously installed files before replacing them.
-
-## Try the simulator
-
-The simulator uses IPv6 loopback and disposable data. It needs no USB stick, Bluetooth or paired accessory. Look for **Passed** at the end of the run. The trial exits without installing a service or starting a dashboard.
-
-**Docker or Podman.** Pull the release for your CPU automatically. You can replace `docker` with `podman`. Use `:0.1.0` to select that release or `:latest` for the current stable version. Run `docker pull ghcr.io/8ff/matterscout:latest` to refresh a locally cached trial.
+To install without enabling or starting the service, use the following command. For a manual download or source checkout, append `--no-start` to `bash <file>.run` or `bash install.sh`.
 
 ```sh
-docker run --rm --network none --cap-drop ALL ghcr.io/8ff/matterscout:latest check
+curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway --no-start
 ```
 
-**Standalone executable.** Download the `.tar.gz` for your CPU and `SHA256SUMS` from [Releases](https://github.com/8ff/MatterScout/releases) into a new directory. This example uses ARM64. Substitute `amd64` on Intel or AMD Linux. The archive includes the native `matter-gw` command and license notices. It needs a compatible 64-bit GNU/Linux system.
+This skips the hardware checks. Stop an active installation before staging. Restore an existing gateway before invoking either installer for the first time. When ready, use `systemctl --user daemon-reload && systemctl --user enable --now matterscout.service`. For [upgrades](operations.md#update-an-installation), back up first. The installer checks the previously installed files before replacing them.
+
+## Try the dashboard
+
+Use either the container or the standalone binary. Both serve **[http://127.0.0.1:5580/](http://127.0.0.1:5580/)** in the foreground. On a headless host, [forward port 5580 over SSH](operations.md#remote-dashboard-and-mcp). Leave it bound to loopback and stop any previous trial first.
+
+### Docker or Podman
+
+```sh
+docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
+```
+
+Replace `docker` with `podman` if you prefer. The [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) supports Linux amd64 and arm64. Use `:0.1.1` to pin this release. This command shares no host devices or folders. **No USB stick detected** is expected even with a stick attached to the host. For hardware access, stop the trial and [install the managed gateway](#quick-install).
+
+Choose **Try sample devices**. Try the wall switch, change a rule or view the Thread mesh. No sign-in is required. Anyone with access to this local port can see the same sample changes. The sample dashboard has no pairing, notifications or agent access. Use only fictional data. Ctrl+C clears the samples.
+
+### Standalone binary
+
+On 64-bit GNU/Linux run the [download script](../get.sh) as a regular user with `curl`, `awk`, GNU tar, coreutils and diffutils. Then start the binary in an empty directory.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh
+~/.local/bin/matter-gw
+```
+
+The script stores the executable and notices under `~/.local/share/matterscout-native/` and links `~/.local/bin/matter-gw` to that version. It installs no service. To upgrade, run `~/.local/bin/matter-gw update` and restart the binary. The managed gateway uses a separate launcher called `matterscout`.
+
+On startup the binary looks for a [supported USB radio](#prepare-the-usb-radio). The setup page reports a missing stick, serial access problems or multiple sticks. Choose **Check again** after making a change. If a stick is available, follow the link to set up a real gateway. In a working directory with a configured native gateway, the command can resume that gateway. Use an empty directory for samples.
+
+### Manual and offline downloads
+
+For a standalone executable, download the matching `.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/8ff/MatterScout/releases) into a new directory. This example uses ARM64. Substitute `amd64` on Intel or AMD Linux. Check that the archive is listed as `OK` before opening it.
 
 ```sh
 (
   set -eu
-  sha256sum --check --strict --ignore-missing SHA256SUMS
-  tar -xzf matterscout-0.1.0-linux-arm64.tar.gz
-  cd matterscout-0.1.0-linux-arm64
-  ./matter-gw check
+  file=matterscout-0.1.1-linux-arm64.tar.gz
+  grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
+  tar -xzf "$file"
+  ./matterscout-0.1.1-linux-arm64/matter-gw
 )
 ```
 
-**Offline image.** You can transfer a release's matching `.oci` file to a computer with Podman. After [checking its checksum](#quick-install), run it directly from the download directory.
+For an offline container, transfer the matching `.oci` file and `SHA256SUMS` instead. Verify it in a new directory and start it with Podman.
 
 ```sh
-podman run --rm --network none --cap-drop ALL "oci-archive:$PWD/matterscout-0.1.0-linux-arm64.oci" check
+(
+  set -eu
+  file=matterscout-0.1.1-linux-arm64.oci
+  grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
+  podman run --rm --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 "oci-archive:$PWD/$file"
+)
 ```
-
-**Installer check.** With rootless Podman, crun and uidmap installed, append `--check` to either installer command. On Debian, `sudo apt-get install podman crun uidmap` supplies the tools. Check mode skips package installation and leaves the local image and build cache in place. Use the [full installer](#quick-install) for real devices so the launcher can manage USB permissions, persistent state, Bluetooth and the private router network.
 
 ## Prepare the host
 
@@ -174,19 +216,16 @@ private data in `state/` relative to this directory.
 If a ZIP extractor dropped executable permissions, run `chmod +x matter-ai`
 before using the native `./matter-ai` helper.
 
-Check that `date -u` shows the correct time. Both the
-simulator and real pairing use the host clock to verify device certificates.
+Check that `date -u` shows the correct time for device certificate verification.
+In a fresh checkout, open the setup dashboard with these commands.
 
 ```bash
 sudo apt install build-essential pkg-config cmake
 cargo build --release --locked
-./target/release/matter-gw check
+./target/release/matter-gw
 ```
 
-The check pairs a simulated accessory on IPv6 loopback, exercises the switch,
-outlet and motion timer, then tests controller restart and accessory recovery.
-It uses temporary files and a simulated timer. Look for **Passed**. This step
-needs neither a USB stick nor Podman.
+Open [the dashboard](http://127.0.0.1:5580/) and press Ctrl+C in the terminal when finished. See [Testing MatterScout](../TESTING.md) for the accessory simulator and automated tests.
 
 For real devices, [prepare the host](#prepare-the-host) and [radio](#prepare-the-usb-radio). This mode uses `nsenter` and the native controller joins the router's network namespace. Leave **both** `127.0.0.1:5580` and `127.0.0.1:8081` available. The second port serves an unauthenticated management API with access to Thread credentials. Keep it private.
 

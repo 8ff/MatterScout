@@ -4,6 +4,12 @@
 
 Use the dashboard to [pair a device](#pair-a-device), [watch events](#watch-events) or [inspect the Thread mesh](#read-the-thread-mesh). The gateway runs the rules, so closing the browser leaves your controls working. All pages work with JavaScript disabled.
 
+## Before connecting a USB stick
+
+[Start the dashboard](installation.md#try-the-dashboard) and open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). **No USB stick detected** means this process cannot see a base SLZB-07. Choose **Try sample devices** to use a temporary home without signing in. The **Demo mode** banner stays visible while you work. Click **Press 1** or **Press 2** on the wall switch to try its rules. You can explore sample readings and the mesh, but the demo doesn't generate live sensor traffic. Stop the process with Ctrl+C to discard changes.
+
+A configured gateway waiting for its stick shows a status page and retries automatically. Reconnect the original stick and check its [serial permissions](installation.md#prepare-the-usb-radio). Unplugging the radio clears temporary permissions. The page can be unavailable briefly while Thread starts. Refresh after a minute and sign in once the gateway is ready.
+
 ## Sign in
 
 1. [Start the gateway](installation.md) and open the [local dashboard](http://127.0.0.1:5580/) on the same computer. For a separate Linux host, use the [SSH tunnel](operations.md#remote-dashboard-and-mcp).
