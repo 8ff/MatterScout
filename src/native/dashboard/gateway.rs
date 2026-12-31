@@ -1,20 +1,30 @@
-//! Owner-only service, radio and release controls. All actions are explicit
-//! form submissions. Rendering Settings never initiates a network request.
+//! Owner-only service, radio and release controls. Rendering Settings never
+//! initiates a network request.
 use super::*;
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+use crate::native::updates::{self, CURRENT as VERSION};
 
 pub(super) fn settings(html: &mut String, csrf: &str) {
+    let policy = crate::native::web::gateway::managed()
+        .then(|| updates::read(std::path::Path::new("state")));
+    section(html, csrf, policy);
+}
+
+pub(super) fn section(
+    html: &mut String,
+    csrf: &str,
+    policy: Option<anyhow::Result<updates::Policy>>,
+) {
     let token = escape(csrf);
     write!(html,r#"<section id="gateway"><div class="heading"><h2>Gateway</h2><span class="quiet">v{VERSION}</span></div>
-<div class="row"><form method="post" action="/gateway/status"><input name="csrf" type="hidden" value="{token}"><button>Check gateway health</button></form>"#).unwrap();
-    let managed = crate::native::web::gateway::managed();
-    if managed || (!crate::container::enabled() && crate::standalone()) {
-        write!(html,r#"<form method="post" action="/gateway/check"><input name="csrf" type="hidden" value="{token}"><button>Check for updates</button></form></div>
-<p class="quiet">An update check contacts GitHub. You’ll review the release before installing.</p>"#).unwrap();
+<div class="row"><form method="post" action="/gateway/status"><input name="csrf" type="hidden" value="{token}"><button class="refresh">Check gateway health</button></form>"#).unwrap();
+    if policy.is_some() || (!crate::container::enabled() && crate::standalone()) {
+        write!(html,r#"<form method="post" action="/gateway/check"><input name="csrf" type="hidden" value="{token}"><button class="refresh">Check for updates</button></form></div>
+<p class="quiet">Check GitHub and review the release before installing manually.</p>"#).unwrap();
     } else {
         html.push_str(r#"</div><p class="quiet">For installation and updates, see the <a href="https://github.com/8ff/MatterScout#update" rel="noreferrer">update guide</a>.</p>"#);
     }
-    if managed {
+    if let Some(policy) = policy {
+        automatic(html, &token, policy);
         write!(html,r##"<details class="agent-options"><summary>Stop this gateway for a move</summary>
 <form class="backup-form" action="/gateway/stop" method="post"><input name="csrf" type="hidden" value="{token}">
 <p>First <a href="#backup">export a backup</a> in this browser. Stop within 15 minutes, before making more changes. This disables automatic startup and stops devices from responding to this gateway. You’ll need the terminal to start it again.</p>
@@ -24,7 +34,38 @@ pub(super) fn settings(html: &mut String, csrf: &str) {
     html.push_str("</section>");
 }
 
+fn automatic(html: &mut String, token: &str, policy: anyhow::Result<updates::Policy>) {
+    let Ok(policy) = policy else {
+        html.push_str(r#"<p class="notice" role="alert">Automatic updates are paused. Check the contents and permissions of <code>state/updates.json</code>.</p>"#);
+        return;
+    };
+    let (state, action, label, style, button) = if policy.enabled {
+        ("On", "off", "Disable", "online", "refresh")
+    } else {
+        ("Off", "on", "Enable", "offline", "primary")
+    };
+    write!(html, r#"<form class="backup-form automatic" method="post" action="/gateway/automatic">
+<input name="csrf" type="hidden" value="{token}"><input name="revision" type="hidden" value="{}">
+<input name="automatic" type="hidden" value="{action}">
+<div class="heading {style}"><h3>Automatic updates</h3><span class="status">{state}</span></div>
+<p>When enabled, MatterScout checks GitHub daily and installs new stable releases. The gateway restarts briefly after each update.</p>"#, policy.revision).unwrap();
+    if policy.enabled {
+        write!(
+            html,
+            r#"<p class="quiet">{}</p>"#,
+            escape(&policy.status(updates::now()))
+        )
+        .unwrap();
+    }
+    write!(
+        html,
+        r#"<button class="{button}">{label} automatic updates</button></form>"#
+    )
+    .unwrap();
+}
+
 pub(in crate::native) enum ResultPage {
+    PreferenceSaved,
     Current,
     Available(String),
     Installing(String),
@@ -41,6 +82,7 @@ pub(in crate::native) enum ResultPage {
 
 pub(in crate::native) fn render(theme: Theme, csrf: &str, result: ResultPage) -> String {
     let title = match &result {
+        ResultPage::PreferenceSaved => "Automatic updates",
         ResultPage::Current => "Up to date",
         ResultPage::Available(_) => "Update available",
         ResultPage::Installing(_) => "Update requested",
@@ -59,6 +101,7 @@ pub(in crate::native) fn render(theme: Theme, csrf: &str, result: ResultPage) ->
         _ => r##"<a href="/settings#gateway">Back to Settings</a>"##,
     };
     match result {
+        ResultPage::PreferenceSaved => html.push_str("<p>Preference saved.</p>"),
         ResultPage::Status {
             thread,
             bluetooth,
@@ -109,7 +152,7 @@ pub(in crate::native) fn render(theme: Theme, csrf: &str, result: ResultPage) ->
 <button class="primary">Install v{next}</button></form>"##, escape(csrf)).unwrap();
         }
         ResultPage::Installing(next) => {
-            write!(html, "<p>The host will verify and install v{}. Allow a few minutes, then reopen Settings to confirm the version. If it hasn’t changed, check the user service log before retrying.</p>", escape(&next)).unwrap();
+            write!(html, "<p>The host will verify and install v{}. Allow a few minutes, then reopen Settings to confirm the version. If it hasn’t changed, check the maintenance log before retrying.</p>", escape(&next)).unwrap();
         }
         ResultPage::NativeUpdated(next) => {
             write!(

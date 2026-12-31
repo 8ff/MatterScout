@@ -109,6 +109,7 @@ fn signed_out_pages_and_actions_never_disclose_the_household_or_dispatch_work() 
             "/backup/export",
             "/gateway/status",
             "/gateway/check",
+            "/gateway/automatic",
             "/gateway/install",
             "/gateway/stop",
         ] {

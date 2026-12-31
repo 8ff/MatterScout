@@ -17,7 +17,7 @@ install_matterscout() (
     elif [ "$#" = 3 ] && [ "$1" = --install-release ]; then
         current=$2
         requested=$3
-        [ -n "$current" ] && [ -n "$requested" ] || fail 'Missing release version.'
+        if [ -z "$current" ] || [ -z "$requested" ]; then fail 'Missing release version.'; fi
         shift 3
     elif [ "$#" = 2 ] && [ "$1" = --check-from ]; then
         current=$2
@@ -41,7 +41,18 @@ install_matterscout() (
             exit 0 ;;
         *) fail "$usage" ;;
     esac
-    [ "$(id -u)" != 0 ] || fail 'Run as a regular user, without sudo.'
+    if [ "$(id -u)" = 0 ]; then
+        # The live standalone dashboard enters the router's namespace with
+        # podman unshare. Accept only an existing binary's update handoff
+        # where UID 0 maps to one non-root host user. Never install as root.
+        case ${MATTER_GW_ENTERED:-} in
+            ''|*[!0-9]*) fail 'Run as a regular user, without sudo.' ;;
+        esac
+        if [ -z "$current" ] || [ "$extension" != tar.gz ] ||
+            ! awk 'NR == 1 && $1 == 0 && $2 > 0 && $3 == 1 {ok=1} END {exit !ok}' /proc/self/uid_map; then
+            fail 'Run as a regular user, without sudo.'
+        fi
+    fi
     case ${HOME:-} in /*) ;; *) fail 'Set HOME to your home directory.' ;; esac
     case "$(uname -sm)" in
         'Linux x86_64') arch=amd64 ;;

@@ -37,9 +37,9 @@ jobs:
       - name: Check the native build environment
         run: |
           test "$(dpkg --print-architecture)" = "$ARCH"
-          if ! command -v crun || ! command -v newuidmap || ! command -v newgidmap || ! command -v skopeo; then
+          if ! command -v crun || ! command -v newuidmap || ! command -v newgidmap || ! command -v skopeo || ! command -v slirp4netns; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends crun uidmap skopeo
+            sudo apt-get install -y --no-install-recommends crun uidmap skopeo slirp4netns
           fi
           podman --version
           engine=$(podman --remote=false info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}')

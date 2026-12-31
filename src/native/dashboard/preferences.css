@@ -1,4 +1,11 @@
 .appearance .heading,#notifications .heading{margin-bottom:.32rem}
+#gateway .row{margin-bottom:.65rem;gap:.65rem}
+#gateway .automatic{gap:.7rem;max-width:42rem;margin:1.4rem 0}
+#gateway .automatic .heading{margin:0;min-height:0;gap:.55rem}
+#gateway .automatic button{margin-top:.2rem}
+@media(max-width:31rem){
+  #gateway .row form,#gateway .row button,#gateway .automatic button{width:100%;white-space:normal}
+}
 .palettes,.destinations{display:grid;gap:var(--gap);margin-top:1rem}
 .palettes{grid-template-columns:repeat(5,minmax(0,1fr));gap:.82rem}
 .swatch{

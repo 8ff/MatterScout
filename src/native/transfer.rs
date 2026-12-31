@@ -64,6 +64,7 @@ fn accepted(name: &str) -> bool {
             | "native/countdowns.json"
             | "rules.json"
             | "settings.json"
+            | "updates.json"
             | "access.json"
     ) {
         return true;
@@ -235,9 +236,14 @@ fn validate(state: &Path, destination: Option<&Path>) -> Result<String> {
     let (sessions, agents) = auth::validate_backup(state)?;
     let timers = countdown::validate_backup(&dir)?;
     let channels = settings::backup_config(state, destination)?;
+    let updates = if super::updates::read(state)?.enabled {
+        " Automatic updates are on."
+    } else {
+        ""
+    };
     let count = |n: usize, label: &str| format!("{n} {label}{}", if n == 1 { "" } else { "s" });
     Ok(format!(
-        "{active} paired, {} pending, {} labeled. {} ({} paused), {}, {}, {} and {}.",
+        "{active} paired, {} pending, {} labeled. {} ({} paused), {}, {}, {} and {}.{updates}",
         inventory.len() - active,
         labels.len(),
         count(records.len(), "rule"),

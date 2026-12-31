@@ -486,6 +486,27 @@ fn dashboard_samples() {
     let page = |name: &str, kind, snapshot: &Snapshot| {
         save(name, render(kind, snapshot, "demo", None, Some(&graph)))
     };
+    // Render managed controls with fictional state, without a host socket.
+    let settings = render(Page::Settings, &data, "demo", None, Some(&graph));
+    let mut original = String::new();
+    gateway::settings(&mut original, "demo");
+    assert!(settings.contains(&original));
+    for enabled in [false, true] {
+        let mut section = String::new();
+        let mut policy = crate::native::updates::Policy::default();
+        if enabled {
+            policy.enabled = true;
+            policy.revision = 1;
+        }
+        gateway::section(&mut section, "demo", Some(Ok(policy)));
+        let (name, action) = if enabled {
+            ("automatic-on", "Disable")
+        } else {
+            ("automatic-off", "Enable")
+        };
+        assert!(section.contains(&format!("{action} automatic updates")));
+        save(name, settings.replacen(&original, &section, 1));
+    }
     for (name, kind) in [
         ("home", Page::Devices),
         ("device", Page::Device(4)),

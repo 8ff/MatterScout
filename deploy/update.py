@@ -167,6 +167,26 @@ UNIT = "matterscout.service"
 JOB = "matterscout-maintenance.service"
 
 
+def automatic_policy(latest, expected, invocation):
+    # The job outlives the service which requested it. Only an owner-approved
+    # attempt for this exact release and this invocation can restart it.
+    if not (re.fullmatch("[0-9a-f]{64}", expected) and re.fullmatch("[0-9a-f]{32}", invocation)):
+        raise UpdateError("Invalid automatic update request.")
+    path = Path.home() / ".local/share/matterscout/state/updates.json"
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        info = os.fstat(source.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_nlink != 1 or info.st_mode & 0o077):
+            raise UpdateError("Invalid automatic update settings.")
+        data = source.read(1025)
+    if len(data) > 1024 or hashlib.sha256(data).hexdigest() != expected:
+        raise UpdateError("Automatic update settings changed.")
+    policy = json.loads(data)
+    if (not isinstance(policy, dict) or policy.get("enabled") is not True
+            or policy.get("result") != {"requested": latest}):
+        raise UpdateError("Automatic update cancelled.")
+
+
 def submit(task, image, offer=None):
     # Run outside the controller unit so stopping the old gateway cannot
     # cancel the installer halfway through its rollback protection.
@@ -206,17 +226,20 @@ def perform(task, image, *offer):
             verify_pin()
             subprocess.run(["systemctl", "--user", "disable", UNIT], check=True, timeout=60)
             subprocess.run(["systemctl", "--user", "stop", UNIT], check=True, timeout=120)
-    elif task == "install" and len(offer) == 2:
+    elif (task == "install" and len(offer) == 2) or (task == "automatic" and len(offer) == 4):
         verify_pin()
-        latest, digest = offer
+        latest, digest = offer[:2]
         version(latest)
         if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
             raise UpdateError("Missing installer digest.")
+        env = dict(os.environ, MATTERSCOUT_EXPECTED_RELEASE=latest, MATTERSCOUT_EXPECTED_DIGEST=digest)
+        if task == "automatic":
+            policy, invocation = offer[2:]
+            automatic_policy(latest, policy, invocation)
+            env.update(MATTERSCOUT_AUTO_POLICY=policy, MATTERSCOUT_AUTO_INVOCATION=invocation)
         # The public launcher checks its installation receipt once more.
         subprocess.run([Path.home() / ".local/bin/matterscout", "update"],
-                       env=dict(os.environ, MATTERSCOUT_EXPECTED_RELEASE=latest,
-                                MATTERSCOUT_EXPECTED_DIGEST=digest),
-                       stdin=subprocess.DEVNULL, check=True)
+                       env=env, stdin=subprocess.DEVNULL, check=True)
     else:
         raise UpdateError("Unknown maintenance operation.")
 
@@ -225,22 +248,32 @@ class Control:
     def __init__(self, current, image):
         self.current = version(current)
         self.image = image
-        self.offer = None
+        self.offers = {}
 
     def request(self, line):
-        if line == "check":
-            self.offer = None
+        if line in ("check", "auto-check"):
+            # An unattended check cannot change a release under review.
+            key = "install" if line == "check" else "auto-install"
+            self.offers.pop(key, None)
             latest, installer, _ = lookup(self.current)
             if version(latest) <= self.current:
                 return "current"
-            self.offer = (latest, installer[2], time.monotonic() + 600)
+            self.offers[key] = (latest, installer[2], time.monotonic() + 600)
             return "available " + latest
         if line == "stop":
             return submit("stop", self.image)
-        if self.offer and line == "install " + self.offer[0]:
-            offer, self.offer = self.offer, None
-            if time.monotonic() < offer[2]:
+        parts = line.split(" ")
+        key = parts[0]
+        offer = self.offers.get(key)
+        if offer and len(parts) >= 2 and parts[1] == offer[0] and time.monotonic() < offer[2]:
+            if key == "install" and len(parts) == 2:
+                del self.offers[key]
                 return submit("install", self.image, offer[:2])
+            if key == "auto-install" and len(parts) == 3:
+                invocation = os.environ.get("INVOCATION_ID", "")
+                automatic_policy(offer[0], parts[2], invocation)
+                del self.offers[key]
+                return submit("automatic", self.image, (*offer[:2], parts[2], invocation))
         return "stale"
 
     def respond(self, conn):
@@ -251,7 +284,7 @@ class Control:
         if uid != os.geteuid():
             return
         with conn.makefile("rb") as reader:
-            raw = reader.readline(64)
+            raw = reader.readline(128)
         if not raw.endswith(b"\n"):
             return
         try:
@@ -277,7 +310,7 @@ class Control:
 
 def main():
     args = sys.argv[1:]
-    if args[:1] == ["--perform"] and len(args) in (3, 5):
+    if args[:1] == ["--perform"] and len(args) in (3, 5, 7):
         perform(*args[1:])
     elif (len(args) == 4 and args[0] == "--control"
           and re.fullmatch("[0-9a-f]{64}", args[2])):

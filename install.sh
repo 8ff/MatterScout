@@ -60,14 +60,17 @@ trap 'rm -rf -- "$tmp"' EXIT
 local_podman() { podman --remote=false "$@"; }
 user_service() { systemctl --user "$@"; }
 exists() { [[ -e $1 || -L $1 ]]; }
+find_radios() {
+    shopt -s nullglob
+    radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
+    shopt -u nullglob
+}
 
 # A first visit with no radio must not provision a gateway. Do not enter
 # this path on update, staging, migration or a partial/failed installation.
 if [[ $mode == install ]] && ! "$update" && ! exists "$base" &&
     ! exists "$launcher" && ! exists "$unit"; then
-    shopt -s nullglob
-    radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
-    shopt -u nullglob
+    find_radios
     if (( ${#radios[@]} == 0 )); then
         say 'No USB stick detected. No gateway service will be installed.'
         say 'Open http://127.0.0.1:5580/ when ready. Press Ctrl+C and rerun setup with the stick connected.'
@@ -87,12 +90,20 @@ fi
 # Ask only for missing host tools. Never run Podman or the installer as root.
 commands=(podman crun newuidmap newgidmap)
 packages=(podman crun uidmap uidmap)
-if [[ $mode == setup ]]; then
+if [[ $mode == setup || ( $mode == --check && -f Cargo.toml ) ]]; then
     commands+=(slirp4netns)
     packages+=(slirp4netns)
 elif [[ $mode != --check ]]; then
-    commands+=(slirp4netns xdg-dbus-proxy python3 flock busctl systemctl bluetoothctl setfacl cmp)
-    packages+=(slirp4netns xdg-dbus-proxy python3 util-linux systemd systemd bluez acl diffutils)
+    commands+=(slirp4netns xdg-dbus-proxy python3 flock busctl systemctl bluetoothctl cmp)
+    packages+=(slirp4netns xdg-dbus-proxy python3 util-linux systemd systemd bluez diffutils)
+    # Only an interactive setup without serial access can offer a temporary ACL.
+    if [[ $mode == install && -t 0 ]] && ! "$update"; then
+        find_radios
+        if (( ${#radios[@]} == 1 )) && [[ ! -r ${radios[0]} || ! -w ${radios[0]} ]]; then
+            commands+=(setfacl)
+            packages+=(acl)
+        fi
+    fi
 fi
 missing=()
 for index in "${!commands[@]}"; do
@@ -171,6 +182,13 @@ if [[ $mode == install ]]; then
         fail 'A different service already uses the name matterscout.service.'
     if "$update"; then mode=$(update_mode); fi
 fi
+automatic=false
+if [[ -v MATTERSCOUT_AUTO_POLICY || -v MATTERSCOUT_AUTO_INVOCATION ]]; then
+    [[ $update == true && $mode == install && ${MATTERSCOUT_AUTO_POLICY:-} =~ ^[0-9a-f]{64}$ &&
+        ${MATTERSCOUT_AUTO_INVOCATION:-} =~ ^[0-9a-f]{32}$ ]] ||
+        fail 'Automatic update cancelled. The running installation changed.'
+    automatic=true
+fi
 if [[ $mode == install ]]; then
     rc=0
     local_podman container exists matter-gw-otbr || rc=$?
@@ -191,8 +209,7 @@ with socket.socket() as s:
         raise SystemExit("MatterScout: port 5580 is busy. Check for an existing gateway.")'
     fi
     [[ -c /dev/net/tun && -r /dev/net/tun && -w /dev/net/tun ]] || fail 'Enable /dev/net/tun for this user.'
-    shopt -s nullglob
-    radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
+    find_radios
     (( ${#radios[@]} == 1 )) || fail 'Connect one base SMLIGHT SLZB-07 with Thread RCP firmware.'
     radio=${radios[0]}
     [[ -c $radio ]] || fail 'Check the USB radio.'
@@ -216,6 +233,7 @@ context=$tmp/context
 mkdir "$context"
 if [[ -f Containerfile && -f Cargo.toml ]]; then
     say 'Building from source. The first build downloads and compiles Rust dependencies.'
+    build_options=(--network=slirp4netns)
     # ZIP installs have no Git index. Reuse the container allowlist, expanding
     # only the two supported filename patterns and never copying a directory.
     [[ -f .containerignore && ! -L .containerignore ]] || fail 'Missing build input list.'
@@ -241,6 +259,9 @@ elif [[ -f Containerfile && -f payload/usr/local/libexec/matter-gw &&
     # Check the stored owner execute bit. A noexec TMPDIR is fine because
     # the application is executed by the container, never from this path.
     say 'Installing the prebuilt application. Podman will fetch the pinned router image if needed.'
+    # Only Podman needs to pull the base. The package's RUN instructions
+    # are local, so don't require the host's default rootless network helper.
+    build_options=(--network=none --http-proxy=false)
     cp -R -- Containerfile payload "$context/"
     # Both extraction and staging use umask 077. COPY preserves those
     # modes, including /usr itself. Restore access for the unprivileged
@@ -249,7 +270,16 @@ elif [[ -f Containerfile && -f payload/usr/local/libexec/matter-gw &&
 else
     fail 'Run the installer from an intact checkout or a complete Linux package.'
 fi
-local_podman build --pull=missing --layers --iidfile "$tmp/image-id" -f "$context/Containerfile" "$context"
+build_image() {
+    local_podman build --pull=missing --layers "${build_options[@]}" \
+        --iidfile "$tmp/image-id" -f "$context/Containerfile" "$context"
+}
+if [[ -f Cargo.toml ]]; then
+    build_image
+elif ! build_image >"$tmp/build.log" 2>&1; then
+    tail -n 20 "$tmp/build.log" >&2
+    fail 'Podman could not prepare the gateway image.'
+fi
 image=$(<"$tmp/image-id")
 image=${image#sha256:}
 if [[ ! $image =~ ^[0-9a-f]{64}$ ]] || ! local_podman image exists "$image"; then
@@ -353,11 +383,26 @@ if ! "$unchanged"; then
         if "$resume"; then user_service start "$service" || preserve_backup; fi
         fail "${1:-Installation interrupted before replacing the installed files.}"
     }
+    if "$automatic"; then
+        # Recheck after all downloads, build and simulator tests. Commissioning,
+        # a backup and preference changes hold a shared lock on this directory.
+        exec 7<"$state/otbr"
+        flock -n 7 || fail 'Automatic update deferred while the gateway is busy.'
+        preference=$state/updates.json
+        [[ -f $preference && -O $preference && ! -L $preference &&
+            $(stat -c '%a:%h' -- "$preference") == 600:1 &&
+            $(sha256sum < "$preference") == "$MATTERSCOUT_AUTO_POLICY  -" ]] ||
+            fail 'Automatic update cancelled. The preference changed.'
+        [[ $(user_service show --property=InvocationID --value "$service") == "$MATTERSCOUT_AUTO_INVOCATION" &&
+            $(update_mode) == install ]] ||
+            fail 'Automatic update cancelled. The service changed.'
+    fi
     set -E
     trap recover_before_install ERR HUP INT TERM
     if "$resume"; then
         say 'Restarting the existing MatterScout installation with the verified image.'
         user_service stop "$service"
+        if "$automatic"; then exec 7<&-; fi
     fi
     # The previous image pin is required to identify stale stopped containers.
     if [[ -f $receipt ]] && ! bash deploy/matterscout cleanup-stopped; then
@@ -469,6 +514,11 @@ for (( attempt=0; attempt<90; attempt++ )); do
         # Avoid enabling a failed candidate on a previously disabled account.
         if ! "$update"; then user_service enable "$service"; fi
         trap - ERR HUP INT TERM
+        if ! "$update" && command -v loginctl >/dev/null &&
+            [[ $(loginctl show-user "$UID" --property=Linger --value 2>/dev/null) == no ]]; then
+            say 'To keep your user services running after logout and start them at boot, run'
+            printf '  sudo loginctl enable-linger "$%s"\n' USER
+        fi
         if "$update"; then
             say 'Gateway is ready.'
         elif [[ -t 1 ]]; then

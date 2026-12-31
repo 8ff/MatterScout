@@ -144,6 +144,8 @@ def main():
     # Do not supply an entrypoint or subcommand. Test exactly what a first
     # visit sees, with no hardware, privileges or private volumes attached.
     flags = ["--pull=never", "--read-only", "--cap-drop", "ALL", "--publish", "127.0.0.1::5580"]
+    if args.engine == "podman":
+        flags.append("--network=slirp4netns")
     cid = run("run", "--detach", *flags, args.image)
     assert re.fullmatch("[0-9a-f]{64}", cid)
     try:

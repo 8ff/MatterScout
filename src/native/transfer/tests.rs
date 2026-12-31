@@ -177,7 +177,9 @@ fn full_transfer_preserves_inventory_identity_access_timers_and_handlers() -> Re
     let session = auth::cookie_hash(&browser);
     let key = access.create(&session, 0, "Example client")?;
     let login = access.challenge()?;
+    crate::native::updates::change(&state, 0, true)?;
     let (full, report) = snapshot(&state)?;
+    assert!(report.contains("Automatic updates are on."));
     assert!(report.contains("2 paired, 2 pending, 1 labeled"));
     assert!(report.contains(
         "2 rules (1 paused), 1 timer record, 2 notification channels, 1 browser and 1 agent grant"
@@ -188,6 +190,7 @@ fn full_transfer_preserves_inventory_identity_access_timers_and_handlers() -> Re
     fs::create_dir(&copy)?;
     fs::set_permissions(&copy, Permissions::from_mode(0o700))?;
     assert_eq!(unpack(&archive, &copy, Path::new("/work/state"))?, report);
+    assert!(crate::native::updates::read(&copy)?.enabled);
     assert_eq!(collect(&copy)?.len(), full.len());
     for item in &full {
         let path = copy.join(&item.name);

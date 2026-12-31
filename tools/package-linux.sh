@@ -53,7 +53,7 @@ mkdir -p "$src" "$bundle"
 git archive --format=tar "$commit" | tar -xf - -C "$src"
 git archive --format=zip --prefix="$name/" --output="$tmp/$archive" "$commit"
 grep -qF "org.opencontainers.image.version=\"$version\"" "$src/Containerfile"
-podman --remote=false build --pull=missing --http-proxy=false --layers --target builder \
+podman --remote=false build --pull=missing --network=slirp4netns --http-proxy=false --layers --target builder \
     --iidfile "$tmp/builder-id" -f "$src/Containerfile" "$src"
 mkdir "$tmp/notices"
 podman --remote=false run --rm --pull=never --network=none --http-proxy=false \
@@ -61,7 +61,7 @@ podman --remote=false run --rm --pull=never --network=none --http-proxy=false \
     "$(<"$tmp/builder-id")" python3 tools/rust_notices.py /out/RUST-NOTICES.txt \
     --rust-library --sources "/out/$crates"
 mv "$tmp/notices/$crates" "$tmp/$crates"
-podman --remote=false build --pull=missing --http-proxy=false --layers --target app \
+podman --remote=false build --pull=missing --network=slirp4netns --http-proxy=false --layers --target app \
     --output "type=local,dest=$bundle" -f "$src/Containerfile" "$src"
 binary=$bundle/payload/usr/local/libexec/matter-gw
 [[ -f $binary && $(stat -c %a "$binary") == *[1357]?? ]]

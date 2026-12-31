@@ -8,23 +8,23 @@ Rules run on the gateway, even when the internet is down. No cloud account or se
 
 ## Try it without hardware
 
-Run a simulated home with Docker or Podman on x86-64 or ARM64 Linux.
+Run a simulated home on x86-64 or ARM64 Linux with Docker or [Podman](docs/installation.md#docker-or-podman).
 
 ```sh
 docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
-[Open the demo](http://127.0.0.1:5580/demo) on this computer or [connect over SSH](docs/operations.md#remote-dashboard-and-mcp).
+If Docker is running on another computer, [open an SSH tunnel](docs/operations.md#remote-dashboard-and-mcp) first. Then [open the demo](http://127.0.0.1:5580/demo).
 
 ## Install a gateway
 
-- **Host** — x86-64 or ARM64 Linux with a systemd user session and rootless Podman. [Raspberry Pi and ROCK Pi S setup](docs/installation.md#quick-install)
+- **Host** — x86-64 or ARM64 Linux with a systemd user session. On Debian, the installer offers to install [missing packages](docs/installation.md#prepare-the-host), including Podman and BlueZ. [Raspberry Pi and ROCK Pi S setup](docs/installation.md#quick-install)
 - **Thread radio** — [SMLIGHT SLZB-07](https://smlight.tech/products/slzb-07) base model with [OpenThread RCP firmware](docs/installation.md#prepare-the-usb-radio)
 - **Pairing** — Use the host’s built-in Bluetooth LE or a separate USB Bluetooth LE adapter supported by Linux.
 
 [Moving an existing gateway?](docs/operations.md#move-to-another-linux-host) Export a backup and stop the old gateway before moving the radio.
 
-Plug the SLZB-07 into the Linux computer that will run MatterScout. Run the [installer](get.sh) there without `sudo` and keep the terminal open.
+Plug the SLZB-07 into the Linux computer that will run MatterScout. Stop any demo using port 5580. Run the [installer](get.sh) without `sudo` and keep the terminal open.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s -- --gateway
@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s
 2. Enter the code and choose **Start a new gateway** or **Import backup**.
 3. When the gateway is ready, the terminal prints a **second code**. Choose **Open dashboard** and enter this code to sign in.
 
-[Installation guide](docs/installation.md) · [Release downloads](https://github.com/8ff/MatterScout/releases) · [Build from source](docs/installation.md#build-and-test)
+[Start at boot](docs/installation.md#start-at-boot) · [Installation guide](docs/installation.md) · [Release downloads](https://github.com/8ff/MatterScout/releases) · [Build from source](docs/installation.md#build-and-test)
 
 ### Standalone binary
 
@@ -64,8 +64,9 @@ In **Rules → New rule**, choose an event and an action. You can turn on a ligh
 
 ## Update
 
-- **Managed service** — Review and install updates in **Settings → Gateway**, or run [`~/.local/bin/matterscout update`](docs/operations.md#update-an-installation).
-- **Standalone binary installed with `get.sh`** — `~/.local/bin/matter-gw update`, then restart the binary.
+On a managed gateway, choose **Settings → Gateway → Enable automatic updates**. MatterScout checks GitHub daily, installs stable releases and briefly restarts the gateway. Automatic updates are off by default.
+
+To update manually, choose **Check for updates** in the same panel or use the [terminal commands](docs/operations.md#update-an-installation). Restart a standalone binary after updating.
 
 ## License
 

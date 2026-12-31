@@ -37,6 +37,7 @@ Browser sessions last up to 30 days across gateway restarts. Use the same hostna
 **Settings → Gateway → Check gateway health** shows the version, Thread status, Bluetooth availability and Thread service registrations. A registration can outlast a connection. Check [device status](#understand-device-status) for current reports.
 
 - On the managed systemd service or a standalone binary installed by `get.sh`, **Check for updates** contacts GitHub and lets you review the release before [installing it](operations.md#update-an-installation).
+- On a managed service, **Enable automatic updates** installs stable releases and restarts the gateway when needed. Choose **Disable automatic updates** to stop [scheduled checks](operations.md#automatic-updates).
 - **Settings → Move or back up your gateway → Export a backup** lets you download an [encrypted backup](operations.md#back-up-the-gateway). Keep the passphrase safe.
 - **Settings → Gateway → Stop this gateway for a move** stops the managed gateway and disables automatic startup. Use the same browser within 15 minutes of export, before making further changes. The stop control is available only under systemd. Follow the [migration guide](operations.md#move-to-another-linux-host) before moving the radio.
 

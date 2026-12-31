@@ -3,7 +3,7 @@ use super::*;
 use crate::native::{
     auth,
     dashboard::gateway::{self as panel, ResultPage},
-    registry,
+    registry, updates,
 };
 use std::{
     io::{Read, Write},
@@ -23,15 +23,7 @@ pub(in crate::native) fn managed() -> bool {
 }
 
 fn stable(value: &str) -> bool {
-    let mut components = value.split('.');
-    (0..3).all(|_| {
-        components.next().is_some_and(|s| {
-            !s.is_empty()
-                && s.len() <= 9
-                && s.bytes().all(|b| b.is_ascii_digit())
-                && (s == "0" || !s.starts_with('0'))
-        })
-    }) && components.next().is_none()
+    updates::version(value).is_some()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,6 +32,7 @@ pub(super) enum Operation {
     Status,
     Check,
     Install(String),
+    Automatic { revision: u64, enabled: bool },
     Stop,
 }
 
@@ -51,6 +44,15 @@ impl Operation {
             "/pair/scan" if fields.is_empty() => Ok(Self::Scan),
             "/gateway/status" if fields.is_empty() => Ok(Self::Status),
             "/gateway/check" if fields.is_empty() => Ok(Self::Check),
+            "/gateway/automatic" if fields.len() == 2 => {
+                let enabled = match value("automatic") {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err(BAD),
+                };
+                let revision = decimal(value("revision").ok_or(BAD)?)?;
+                Ok(Self::Automatic { revision, enabled })
+            }
             "/gateway/stop" if fields.len() == 1 && value("confirm") == Some("stop") => {
                 Ok(Self::Stop)
             }
@@ -103,6 +105,13 @@ impl Operation {
                         _ => ResultPage::Problem(UNAVAILABLE),
                     }
                 }
+                Self::Automatic { revision, enabled } => {
+                    if managed() && updates::change(store.root(), revision, enabled).is_ok() {
+                        ResultPage::PreferenceSaved
+                    } else {
+                        ResultPage::Problem("Couldn’t change automatic updates. Reopen Settings and try again.")
+                    }
+                }
                 Self::Check => {
                     let result = if managed() { host("check") } else { native_update(None) };
                     match result.as_deref() {
@@ -135,6 +144,9 @@ impl Operation {
                 gate.moving.set(None);
             }
         }
+        if matches!(outcome, ResultPage::PreferenceSaved) {
+            return redirect("/settings#gateway");
+        }
         let status = if matches!(outcome, ResultPage::Problem(_)) {
             "422 Unprocessable Content"
         } else {
@@ -142,6 +154,102 @@ impl Operation {
         };
         themed_response(status, "", &panel::render(theme, csrf, outcome), theme)
     }
+}
+
+// Runs on the existing dashboard executor, even when no browser is open.
+// File I/O and the bounded host RPCs run off the Matter event loop.
+pub(super) async fn automatic<V: Fn() -> Snapshot, P, M>(server: &Server<V, P, M>) -> Result<()> {
+    let idle = || {
+        !server.busy.get()
+            && !server.uploading.get()
+            && !server.reading.get()
+            && !server
+                .gate
+                .moving
+                .get()
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(120))
+            && !server.gate.recent_backup()
+            && {
+                let view = (server.view)();
+                !view.preview && !view.demo && !view.pairing.running()
+            }
+    };
+    let mut delay = 300;
+    loop {
+        Timer::after(Duration::from_secs(delay)).await;
+        delay = 60;
+        if !server.gate.recent_backup()
+            && managed()
+            && check_once(server.gate.store.root(), &server.busy, idle, host)
+                .await
+                .is_err()
+        {
+            // Don't repeatedly contact GitHub if the disk or settings are unavailable.
+            delay = 3600;
+            eprintln!("Automatic updates paused. Check the update preference and gateway storage.");
+        }
+    }
+}
+
+async fn check_once(
+    state: &std::path::Path,
+    busy: &Cell<bool>,
+    idle: impl Fn() -> bool,
+    request: impl Fn(&str) -> Result<String> + Send + Copy + 'static,
+) -> Result<()> {
+    use updates::Outcome;
+    let dir = state.to_owned();
+    let policy = blocking::unblock(move || updates::read(&dir)).await?;
+    if !policy.due(updates::now()) || !idle() {
+        return Ok(());
+    }
+    let response = blocking::unblock(move || request("auto-check")).await;
+    // The owner can turn updates off, start pairing or export while GitHub
+    // responds. A stale check must never override a later opt-in decision.
+    let checked = updates::now();
+    let outcome = match response.as_deref() {
+        Ok("current") => Outcome::Current,
+        Ok(line)
+            if line.strip_prefix("available ").is_some_and(|v| {
+                updates::version(v).is_some_and(|n| Some(n) > updates::version(updates::CURRENT))
+            }) =>
+        {
+            Outcome::Requested(line["available ".len()..].to_owned())
+        }
+        _ => Outcome::Unavailable,
+    };
+    // A current or failed check still counts if an export or pairing began
+    // during the request. Keep its result until a safe time to save it. For
+    // an actual release, obtain a fresh offer on the next idle tick instead.
+    while !idle() {
+        if matches!(outcome, Outcome::Requested(_)) {
+            return Ok(());
+        }
+        Timer::after(Duration::from_secs(60)).await;
+    }
+    // Reserve the same slot as export until the final status write. A late
+    // refusal from the host must not invalidate a newly saved move receipt.
+    busy.set(true);
+    let _slot = Slot(busy);
+    let dir = state.to_owned();
+    blocking::unblock(move || -> Result<()> {
+        if updates::read(&dir)? != policy {
+            return Ok(());
+        }
+        let target = match &outcome {
+            Outcome::Requested(v) => Some(v.clone()),
+            _ => None,
+        };
+        let (attempt, digest) = policy.record(&dir, checked, outcome)?;
+        if let Some(target) = target {
+            let command = format!("auto-install {target} {digest}");
+            if !matches!(request(&command).as_deref(), Ok("accepted")) {
+                attempt.record(&dir, updates::now(), Outcome::Failed)?;
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 fn status() -> ResultPage {
@@ -240,5 +348,127 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn automatic_preference_requires_owner_form_and_revision() {
+        let parse = |body: &str| Operation::parse("/gateway/automatic", body, "token");
+        for (action, enabled) in [("on", true), ("off", false)] {
+            assert_eq!(
+                parse(&format!("csrf=token&automatic={action}&revision=4")),
+                Ok(Operation::Automatic {
+                    revision: 4,
+                    enabled
+                })
+            );
+        }
+        for body in [
+            "automatic=on&revision=1",
+            "csrf=other&automatic=on&revision=1",
+            "csrf=token&automatic=true&revision=1",
+            "csrf=token&automatic=on",
+            "csrf=token&automatic=on&revision=-1",
+            "csrf=token&automatic=on&revision=2&automatic=off",
+            "csrf=token&automatic=on&revision=1&version=1.2.3",
+        ] {
+            assert!(parse(body).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn unattended_checks_respect_owner_activity_and_cancellation() -> Result<()> {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let tmp = tempfile::tempdir()?;
+        let state = tmp.path();
+        fs::create_dir(state.join("otbr"))?;
+        for dir in [state.to_owned(), state.join("otbr")] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
+        let forbidden = |_: &str| -> Result<String> { panic!("Unexpected contact with host") };
+        let release = |line: &str| {
+            assert_eq!(line, "auto-check");
+            Ok("available 999.2.1".into())
+        };
+        futures_lite::future::block_on(async {
+            check_once(state, &Cell::new(false), || true, forbidden).await?;
+            updates::change(state, 0, true)?;
+            check_once(state, &Cell::new(false), || false, forbidden).await?;
+            let idle = Cell::new(true);
+            check_once(state, &Cell::new(false), || idle.replace(false), release).await?;
+            assert!(updates::read(state)?.due(updates::now()));
+            let first = Cell::new(true);
+            check_once(
+                state,
+                &Cell::new(false),
+                || {
+                    if !first.replace(false) {
+                        updates::change(state, 1, false).unwrap();
+                        updates::change(state, 2, true).unwrap();
+                    }
+                    true
+                },
+                release,
+            )
+            .await?;
+            assert!(updates::read(state)?.due(updates::now()));
+            check_once(
+                state,
+                &Cell::new(false),
+                || true,
+                |line| {
+                    if line == "auto-check" {
+                        return Ok("available 999.2.1".into());
+                    }
+                    let digest = line.strip_prefix("auto-install 999.2.1 ").unwrap();
+                    assert!(digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()));
+                    Ok("accepted".into())
+                },
+            )
+            .await?;
+            check_once(state, &Cell::new(false), || true, forbidden).await?;
+            let policy = updates::read(state)?;
+            assert!(policy.status(updates::now()).contains("999.2.1"));
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn scheduled_install_rejects_invalid_or_old_versions_and_handles_failures() -> Result<()> {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let tmp = tempfile::tempdir()?;
+        let state = tmp.path();
+        fs::create_dir(state.join("otbr"))?;
+        for dir in [state.to_owned(), state.join("otbr")] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
+        futures_lite::future::block_on(async {
+            for (reply, expected) in [
+                ("available 1.2.3-rc", "Couldn’t check"),
+                ("available 0.0.0", "Couldn’t check"),
+                ("unavailable", "Couldn’t check"),
+                ("current", "No newer"),
+                ("available 999.0.0", "didn’t complete"),
+            ] {
+                updates::change(state, updates::read(state)?.revision, true)?;
+                check_once(
+                    state,
+                    &Cell::new(false),
+                    || true,
+                    move |line| {
+                        if line == "auto-check" {
+                            return Ok(reply.into());
+                        }
+                        assert_eq!(reply, "available 999.0.0");
+                        Ok("unavailable".into())
+                    },
+                )
+                .await?;
+                let policy = updates::read(state)?;
+                assert!(policy.status(updates::now()).contains(expected));
+                assert!(!policy.due(updates::now()));
+                updates::change(state, policy.revision, false)?;
+            }
+            Ok(())
+        })
     }
 }

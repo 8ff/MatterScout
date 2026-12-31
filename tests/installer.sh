@@ -28,6 +28,7 @@ case "$cmd" in
         case $FAULT in arm64) echo 'Linux aarch64' ;; armhf) echo 'Linux armv7l' ;; *) echo 'Linux x86_64' ;; esac ;;
     getconf) if [[ $FAULT == compat ]]; then echo 32; else echo 64; fi ;;
     busctl) echo 'b true' ;;
+    loginctl) echo no ;;
     python3) # Version and port probes, without opening a socket.
         if [[ $* == *sys.version_info* ]]; then [[ $FAULT != python ]]
         else [[ $* == *SO_REUSEADDR*5580*'s.listen()'* && $FAULT != busy ]]; fi ;;
@@ -43,6 +44,8 @@ case "$cmd" in
                     elif [[ $FAULT == stopped && -e $TMPDIR/built ]]; then rm "$TMPDIR/built"; echo inactive
                     elif [[ -f $ACTIVE ]]; then echo active
                     else echo inactive; fi
+                elif [[ $3 == --property=InvocationID ]]; then
+                    if [[ $FAULT == replaced ]]; then printf '%032d\n' 2; else printf '%032d\n' 1; fi
                 elif [[ $FAULT == other ]]; then echo '/other/matterscout.service'
                 elif [[ -f $UNIT ]]; then echo "$UNIT"; fi ;;
             is-active) [[ -f $ACTIVE ]] ;;
@@ -93,6 +96,7 @@ case "$cmd" in
                 context=${!#}
                 [[ $context == "$TMPDIR"/* && -f $context/Containerfile ]]
                 if [[ -e Cargo.toml ]]; then
+                    [[ " $* " == *" --network=slirp4netns "* ]]
                     [[ -f $context/src/main.rs && -f $context/tools/rust_notices.py ]]
                     [[ -f $context/src/native/web/tests/fixture.rs && -f $context/src/native/dashboard/test.css ]]
                     [[ -f $context/src/native/trust/production-paa.bin && -f $context/deploy/notices/LICENSE.cJSON ]]
@@ -100,6 +104,9 @@ case "$cmd" in
                     [[ ! -e $context/src/native/debug.log && ! -e $context/src/native/trust/private.der ]]
                     [[ ! -e $context/deploy/notices/.env && ! -e $context/deploy/notices/LICENSE.key ]]
                 else
+                    [[ " $* " == *" --network=none "* && " $* " == *" --http-proxy=false "* ]]
+                    if [[ $FAULT == build ]]; then echo 'image build failed' >&2; exit 125; fi
+                    echo 'builder progress' >&2
                     [[ -x $context/payload/usr/local/libexec/matter-gw && ! -e $context/src ]]
                     [[ $(stat -c %a "$context") == 700 ]]
                     for part in usr usr/local usr/local/libexec usr/local/libexec/matter-gw; do
@@ -226,7 +233,7 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     (commands / "sleep").symlink_to("/usr/bin/true")
     for cmd in (
         "podman systemctl busctl python3 uname getconf mkdir install mv crun newuidmap newgidmap "
-        "slirp4netns xdg-dbus-proxy bluetoothctl setfacl"
+        "slirp4netns xdg-dbus-proxy bluetoothctl loginctl"
     ).split():
         write(commands / cmd, STUB, 0o700)
 
@@ -326,7 +333,11 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     write(payload)
     assert " build " not in run("--check", rc=1)[0]
     payload.chmod(0o755)
-    assert "Check passed" in run("--check")[1]
+    assert "image build failed" in run("--check", fault="build", rc=1)[1]
+    (commands / "slirp4netns").unlink()
+    calls, output = run("--check")
+    assert "Check passed" in output and "builder progress" not in output
+    write(commands / "slirp4netns", STUB, 0o700)
     payload.chmod(0o700)
     calls, output = run("--check")
     assert "Check passed" in output and "--user=65534:65534" in calls
@@ -507,9 +518,10 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
         if fault != "enable":
             assert " enable " not in calls
     write(active, "b" * 64 + "\n")
-    calls, _ = run(image="c")
+    calls, output = run(image="c")
     sequence(calls, "stop:b", "cleanup:b", "daemon-reload:c", "start:c", "enable:c")
     assert calls.index(" enable ") > calls.index("launcher ready")
+    assert 'sudo loginctl enable-linger "$USER"' in output
     installed("c")
     calls, output = run(image="c", fault="failed", rc=1)
     assert "not ready" in output and " stop " not in calls and "cleanup-stopped" not in calls
@@ -527,16 +539,38 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
         calls, _ = run(*args, image="d", fault=fault, rc=1)
         assert " stop " not in calls and " tag " not in calls
         assert snapshot(managed) == original and active.exists()
+    preference = state / "updates.json"
+    write(preference, '{"enabled":true,"revision":1,"checked":1234,"result":{"requested":"0.2.0"}}')
+    checked = hashlib.sha256(preference.read_bytes()).hexdigest()
+    env.update(MATTERSCOUT_AUTO_INVOCATION=f'{1:032d}', MATTERSCOUT_AUTO_POLICY=checked)
+    def cancelled(fault=""):
+        calls, _ = run(*request, image="d", fault=fault, rc=1)
+        assert " stop " not in calls and "cleanup-stopped" not in calls
+        assert snapshot(managed) == original and active.exists()
+    cancelled("replaced")
+    env["MATTERSCOUT_AUTO_POLICY"] = "f"*64
+    cancelled()
+    env["MATTERSCOUT_AUTO_POLICY"] = checked
+    activity = os.open(otbr, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(activity, fcntl.LOCK_SH)
+        cancelled()
+    finally:
+        os.close(activity)
     calls, _ = run(*request, image="d", fault="failed", rc=1)
     sequence(calls, "stop:c", "start:d", "stop:d", "cleanup:d", "start:c")
     assert snapshot(managed) == original and active.read_text().strip() == "c"*64
     calls, _ = run(*request, image="d", tty=True)
     sequence(calls, "stop:c", "cleanup:c", "daemon-reload:d", "start:d")
     assert "launcher ready" in calls and "launcher login" not in calls and " enable " not in calls
+    assert "loginctl " not in calls
     installed("d")
     active.unlink()
     radio.unlink()
     request = ("--update", "d"*64, "0.2.0")
+    assert "Automatic update cancelled" in run(*request, image="e", rc=1)[1]
+    del env["MATTERSCOUT_AUTO_POLICY"], env["MATTERSCOUT_AUTO_INVOCATION"]
+    preference.unlink()
     run(*request, image="e", fault="reload", rc=1)
     installed("d")
     calls, output = run(*request, image="e")

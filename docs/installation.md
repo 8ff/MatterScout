@@ -27,7 +27,7 @@ curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh -s
 
 The [script](../get.sh) downloads the latest stable installer and checks it against the release checksums. Both come from the same GitHub repository. For a specific version or a build attestation, use the [manual download](#manual-download).
 
-On Debian the installer can install missing packages with your approval. Without a supported radio on a fresh host, it serves the setup page only. Stop the setup page with Ctrl+C, connect the radio and rerun the installer.
+On Debian, the installer lists any missing [host packages](#prepare-the-host) and asks before installing them. Without a supported radio on a fresh host, it serves the setup page only. Stop the setup page with Ctrl+C, connect the radio and rerun the installer.
 
 ### Finish setup in your browser
 
@@ -37,6 +37,8 @@ On Debian the installer can install missing packages with your approval. Without
 
 Both codes expire after ten minutes. If setup was interrupted before you chose a network, rerun the installer. For a running gateway, request a new sign-in code with `~/.local/bin/matterscout login`.
 
+For an unattended gateway, [start the service at boot](#start-at-boot) and [enable automatic updates](operations.md#automatic-updates).
+
 ### Manual download
 
 Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https://github.com/8ff/MatterScout/releases). On Debian or a derivative, this example downloads both files and checks the installer against `SHA256SUMS`.
@@ -44,7 +46,7 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 ```bash
 (
   set -eu
-  version=0.1.2
+  version=0.1.3
   release="https://github.com/8ff/MatterScout/releases/download/v$version"
   file="matterscout-$version-linux-$(dpkg --print-architecture).run"
   mkdir "matterscout-$version"
@@ -55,21 +57,21 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 )
 ```
 
-Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.2`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
+Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.3`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
 
 ```bash
-gh attestation verify "matterscout-0.1.2-linux-$(dpkg --print-architecture).run" \
-  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.2 \
+gh attestation verify "matterscout-0.1.3-linux-$(dpkg --print-architecture).run" \
+  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.3 \
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
 
 Run the verified installer without `sudo`, then [complete setup](#finish-setup-in-your-browser).
 
 ```bash
-bash "matterscout-0.1.2-linux-$(dpkg --print-architecture).run"
+bash "matterscout-0.1.3-linux-$(dpkg --print-architecture).run"
 ```
 
-To build the managed package locally, run `bash install.sh` from a source checkout. This uses Podman to compile the locked Rust dependencies. Both installers fetch the pinned router image if needed.
+To build the managed package locally, run `bash install.sh` from a source checkout. This uses Podman to compile the locked Rust dependencies. Both installers fetch the pinned router image if needed. The packaged installer prepares the application without network access inside the build container.
 
 ### Installed files
 
@@ -109,7 +111,7 @@ A standalone binary or container serves [the dashboard](http://127.0.0.1:5580/) 
 docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
-[Open the demo](http://127.0.0.1:5580/demo). You can substitute `podman` for `docker` or pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.2`. For real devices, use the [managed gateway](#quick-install).
+[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.3`. For real devices, use the [managed gateway](#quick-install).
 
 ### Standalone binary
 
@@ -130,10 +132,10 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.2-linux-arm64.tar.gz
+  file=matterscout-0.1.3-linux-arm64.tar.gz
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   tar -xzf "$file"
-  ./matterscout-0.1.2-linux-arm64/matter-gw
+  ./matterscout-0.1.3-linux-arm64/matter-gw
 )
 ```
 
@@ -142,9 +144,9 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.2-linux-arm64.oci
+  file=matterscout-0.1.3-linux-arm64.oci
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
-  podman run --rm --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 "oci-archive:$PWD/$file"
+  podman run --network=slirp4netns --rm --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 "oci-archive:$PWD/$file"
 )
 ```
 
@@ -152,11 +154,13 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 
 The launcher requires Bash 5.1+, Python 3.9+, [rootless Podman](https://docs.podman.io/en/latest/markdown/podman.1.html) with crun, subordinate UID and GID ranges, IPv6 and access to `/dev/net/tun`. Keep the clock synchronized for device certificate checks.
 
+Podman runs the gateway without root privileges. It uses `crun`, `uidmap` and `slirp4netns` to access the radio and set up the private network. The launcher uses `xdg-dbus-proxy` to restrict Bluetooth access to BlueZ. Python runs the host helper for updates and service management.
+
 To prepare Debian manually, run these commands from the gateway account.
 
 ```bash
 sudo apt-get update
-sudo apt-get install podman crun slirp4netns uidmap bluez xdg-dbus-proxy python3 acl util-linux coreutils diffutils
+sudo apt-get install --no-install-recommends podman crun slirp4netns uidmap bluez xdg-dbus-proxy python3 util-linux coreutils diffutils
 podman info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}'
 [[ -c /dev/net/tun && -r /dev/net/tun && -w /dev/net/tun ]] && echo 'TUN available'
 busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered
@@ -180,7 +184,7 @@ If your account lacks read/write access, the installer can offer a temporary gra
 sudo usermod -aG dialout "$USER"
 ```
 
-Restart the login session and systemd user manager or reboot to apply the change. For access only until the radio is unplugged, use this command instead.
+Restart the login session and systemd user manager or reboot to apply the change. For access only until the radio is unplugged, use `setfacl` from the `acl` package.
 
 ```bash
 sudo setfacl -m "u:$USER:rw" /dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*-if00-port0

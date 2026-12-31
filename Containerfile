@@ -35,7 +35,7 @@ LABEL org.opencontainers.image.title="MatterScout" \
       org.opencontainers.image.source="https://github.com/8ff/MatterScout" \
       org.opencontainers.image.documentation="https://github.com/8ff/MatterScout#try-it-without-hardware" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
-      org.opencontainers.image.version="0.1.2"
+      org.opencontainers.image.version="0.1.3"
 WORKDIR /work
 RUN rm -f /etc/s6-overlay/s6-rc.d/user/contents.d/otbr-web \
     && mkdir -p /work/state /host /usr/local/libexec /usr/local/share/doc/matterscout \

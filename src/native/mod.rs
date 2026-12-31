@@ -31,6 +31,7 @@ mod settings;
 mod store;
 mod support;
 pub(crate) mod transfer;
+mod updates;
 mod watch;
 mod web;
 

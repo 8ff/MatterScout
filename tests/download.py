@@ -85,6 +85,15 @@ def main():
         assert not run("--help")[1] and not run("--unknown", ok=False)[1]
         assert not run("--gateway", "--binary", ok=False)[1]
         assert not run("--binary", "--no-start", ok=False)[1]
+        executable(root / "id", "#!/bin/sh\necho 0\n")
+        assert not run("--binary", ok=False)[1]
+        assert not run("--gateway", ok=False)[1]
+        assert not run("--check-from", "0.1.2", ok=False)[1]
+        env["MATTER_GW_ENTERED"] = "123"
+        assert not run("--binary", ok=False)[1]
+        assert not run("--gateway", ok=False)[1]
+        del env["MATTER_GW_ENTERED"]
+        (root / "id").unlink()
         manifest.write_text(make_asset(root, "0.1.1", "amd64", gateway=True))
         assert len(run("--gateway", ok=False)[1]) == 1
         for invalid in ("0.1.0", "1.00.0", "1.0.1234567890"):
@@ -188,6 +197,24 @@ def main():
             assert link.resolve() == previous
             assert "Installed" in run(native=True)[0]
             assert "99.1.0" in str(link.resolve()) and launcher.read_text() == "managed"
+            if len(sys.argv) == 3:
+                # Release builders already have rootless Podman. Recreate
+                # the live dashboard's UID mapping using only local downloads.
+                env.update(VERSION="99.2.0", MATTER_GW_ENTERED="123")
+                manifest.write_text(make_asset(root, env["VERSION"], arch))
+                command = ["podman", "--remote=false", "unshare", "env", "-i",
+                           *[k+"="+v for k, v in env.items()], "/bin/sh", "-s", "--"]
+                def entered(*args, ok=True):
+                    result = subprocess.run([*command, *args], input=SCRIPT.read_bytes(), cwd=root,
+                                            timeout=30, capture_output=True)
+                    assert (result.returncode == 0) == ok, (args, result.stderr)
+                    return result.stdout
+                entered("--gateway", ok=False)
+                entered("--binary", ok=False)
+                assert entered("--check-from", "99.1.0") == b"available 99.2.0\n"
+                entered("--install-release", "99.1.0", "99.2.0")
+                assert entered("--check-from", "99.2.0") == b"current\n"
+                assert link.resolve().stat().st_uid == os.getuid()
     print("Binary install and update passed on both fixture architectures.")
 
 

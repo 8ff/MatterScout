@@ -24,6 +24,7 @@ const MAX_BODY: usize = transfer::MAX_UPLOAD + MAX_HEAD;
 pub(super) struct Delivery {
     owner: auth::Digest,
     receipt: transfer::Receipt,
+    activity: Option<File>,
 }
 
 impl Delivery {
@@ -35,8 +36,10 @@ impl Delivery {
     ) {
         // Leave time to transfer larger archives on a slow SSH connection.
         if write_reply(stream, reply, Duration::from_secs(300)).await {
-            gate.saved
-                .set(Some((self.owner, Instant::now(), self.receipt)));
+            let at = Instant::now();
+            gate.backup_guard
+                .replace(self.activity.map(|lock| (at, lock)));
+            gate.saved.set(Some((self.owner, at, self.receipt)));
         }
     }
 }
@@ -90,12 +93,15 @@ impl Export {
         };
         let result = blocking::unblock(move || -> Result<_> {
             ensure!(store.session(&self.owner)?.is_some(), "Sign in again");
+            let activity = gateway::managed()
+                .then(|| crate::native::updates::activity(store.root()))
+                .transpose()?;
             let (archive, _, receipt) = transfer::export(store.root(), password, true)?;
             ensure!(store.session(&self.owner)?.is_some(), "Sign in again");
-            Ok((archive, receipt))
+            Ok((archive, receipt, activity))
         })
         .await;
-        let Ok((archive, Some(receipt))) = result else {
+        let Ok((archive, Some(receipt), activity)) = result else {
             return export_error(
                 theme,
                 "Couldn’t verify the whole backup. Finish pairing or editing, then try again. Check the storage and file permissions if this continues.",
@@ -104,6 +110,7 @@ impl Export {
         *pending = Some(Delivery {
             owner: self.owner,
             receipt,
+            activity,
         });
         format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"matterscout-backup.tar.age\"\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n{archive}",
@@ -397,12 +404,14 @@ mod tests {
         let delivery = || Delivery {
             owner: [1; 32],
             receipt: transfer::Receipt::fixture(),
+            activity: Some(tempfile::tempfile().unwrap()),
         };
         block_on(async {
             let mut short = [0u8; 4];
             let mut writer = Cursor::new(short.as_mut_slice());
             delivery().send(&mut writer, "partial".into(), &gate).await;
             assert!(gate.saved.get().is_none());
+            assert!(!gate.recent_backup());
             let mut writer = Cursor::new(Vec::new());
             delivery().send(&mut writer, "complete".into(), &gate).await;
             assert_eq!(writer.into_inner(), b"complete");
@@ -411,6 +420,13 @@ mod tests {
                     .get()
                     .is_some_and(|(owner, _, _)| owner == [1; 32])
             );
+            assert!(gate.recent_backup());
+            gate.saved.set(None);
+            let mut writer = Cursor::new(short.as_mut_slice());
+            delivery().send(&mut writer, "partial".into(), &gate).await;
+            assert!(gate.saved.get().is_none() && gate.recent_backup());
+            gate.backup_guard.borrow_mut().as_mut().unwrap().0 -= Duration::from_secs(901);
+            assert!(!gate.recent_backup());
         });
     }
 

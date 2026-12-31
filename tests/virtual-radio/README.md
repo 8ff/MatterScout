@@ -12,7 +12,7 @@ Test Thread startup and recovery without USB hardware. For Matter pairing and ru
 Run as a regular user from the project root. If you already have a trusted local image, use its tag or ID in the second command.
 
 ```sh
-podman --remote=false build -f Containerfile -t localhost/matterscout:test .
+podman --remote=false build --network=slirp4netns -f Containerfile -t localhost/matterscout:test .
 python3 -I tests/virtual-radio/run.py localhost/matterscout:test
 ```
 
@@ -21,7 +21,7 @@ The first run verifies [three pinned downloads](build.sh) with SHA-256 and build
 ## Expected results
 
 1. First boot consumes `state/.starting` and creates a Thread network and controller identity.
-2. The test downloads an encrypted backup from the dashboard, reviews it and restores it on a fresh installation. The original browser session, network and identity survive the move.
+2. The test downloads an encrypted backup from the dashboard, reviews it and restores it on a fresh installation. The original browser session, network, identity and automatic update preference survive the move. A private test socket lets the signed-in owner turn updates on and off without contacting a host service.
 3. A replacement container restarts from the restored state. Each boot checks radio health, the neighbor table and a fresh `_matter._tcp` service registration.
 4. Startup with empty, unmarked state exits with status 78 and leaves the directory unchanged.
 

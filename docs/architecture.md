@@ -77,12 +77,17 @@ their private network.
   pairing, settings, device controls, backups and gateway maintenance.
 - Under systemd, the managed [host helper](../deploy/update.py) can expose
   an owner-only Unix socket at `/host/control`. The [dashboard](../src/native/web/gateway.rs)
-  uses it for three explicit requests. It can check GitHub for a stable
-  release, install the reviewed release, or stop and disable the service
-  for a move. The helper checks the caller’s UID and accepts an install
-  only for the version and digest offered in the last ten minutes. For a
-  move, the dashboard verifies a matching export from the same session
+  uses it to check releases, install an update or stop the gateway for a move.
+  The helper checks the caller’s UID and accepts only releases it offered
+  in the last ten minutes. Manual and scheduled checks have separate offers.
+  For a move, the dashboard verifies a matching export from the same session
   within the last 15 minutes. The socket accepts no shell commands.
+- [Automatic updates](operations.md#automatic-updates) require an explicit
+  preference in `state/updates.json`. The controller records the attempt
+  before asking the host to install it. A separate systemd job rechecks
+  the release digest. Just before stopping the gateway, the installer verifies
+  the saved preference and the running service’s invocation ID. Pairing and
+  backup operations hold a shared lock that prevents this restart.
 - [MCP agents](agents.md) need a separate bearer token for HTTP requests to
   `/mcp`. Local agents can use `~/.local/bin/matterscout mcp` over standard
   input and output. Both transports expose the [same tools](../src/native/mcp.rs) for

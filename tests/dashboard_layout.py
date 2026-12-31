@@ -214,7 +214,8 @@ def main():
             "support-report", "support-partial", "setup-usb", "setup-ready",
             "waiting-usb", "waiting-access", "waiting-tun", "waiting-multiple", "recovery",
             "install-sign-in", "install-choose", "install-import", "install-review", "install-finish",
-            "gateway-health", "gateway-nearby", "gateway-stop", "gateway-update", "choose-action", "review-rule",
+            "gateway-health", "gateway-nearby", "gateway-stop", "gateway-update", "automatic-on", "automatic-off",
+            "choose-action", "review-rule",
             "demo", "demo-mesh", "demo-rules", "demo-device", "demo-settings"} <= samples.keys():
         parser.error("Generate the sample pages first. See TESTING.md.")
     if args.screenshots:

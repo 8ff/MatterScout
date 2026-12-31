@@ -88,7 +88,12 @@ impl Gateway<'_> {
         stack: &Stack<'_, impl Crypto>,
         req: Request,
     ) -> Result<Vec<String>> {
-        let node = match stack.store.next_id() {
+        // An unattended restart must never break a commissioning session.
+        let activity = web::gateway::managed()
+            .then(|| crate::native::updates::activity(FsPath::new("state")))
+            .transpose();
+        let (_activity, node) = match activity.and_then(|guard| Ok((guard, stack.store.next_id()?)))
+        {
             Ok(id) => id,
             Err(error) => {
                 self.pairing.set(PairStatus::Failed);

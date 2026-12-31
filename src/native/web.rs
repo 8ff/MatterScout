@@ -171,7 +171,7 @@ pub(super) async fn serve(
     };
     // No detached tasks, unbounded streams or keep-alive connections.
     or(
-        server.mesh.process(capture),
+        or(server.mesh.process(capture), gateway::automatic(&server)),
         serve_ui(&listener, async |stream| {
             let mut pending = None;
             let reply = server.request(stream, &mut pending).await;
@@ -1061,7 +1061,7 @@ async fn read_themed(
                 | "/auth/create" | "/auth/invite" | "/auth/revoke" | "/auth/browser"
                 | "/auth/logout-all" | "/auth/add-key" | "/backup/export" | "/pair/scan"
                 | "/gateway/status" | "/gateway/check" | "/gateway/install"
-                | "/gateway/stop"),
+                | "/gateway/stop" | "/gateway/automatic"),
             ),
         ) => path.to_owned(),
         _ => return Err(BAD),

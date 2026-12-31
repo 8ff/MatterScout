@@ -24,16 +24,27 @@ For a [standalone download](installation.md#standalone-binary), substitute `~/.l
 | --- | --- |
 | Start | `systemctl --user start matterscout.service` |
 | Check status | `systemctl --user status matterscout.service` |
-| Follow logs | `journalctl --user -fu matterscout.service` |
+| Follow gateway logs | `journalctl --user -fu matterscout.service` |
+| Dashboard update and shutdown logs | `journalctl --user -u matterscout-maintenance.service -n 100` |
 | Stop | `systemctl --user stop matterscout.service` |
 
 A running service may still be waiting for the radio. `~/.local/bin/matterscout ready` succeeds once the dashboard accepts sign-ins.
 
 Stop the service before running in the foreground. Use `~/.local/bin/matterscout start` for the managed gateway. For a native build, use `./target/release/matter-gw serve` and run `./target/release/matter-gw down` after the controller exits to stop the router. To preview live events without switching power, start the native router with `up` and the controller with `run --dry-run`.
 
+### Automatic updates
+
+On a managed gateway running as a systemd service, choose **Settings → Gateway → Enable automatic updates**. This is off by default. You can close the browser. For uninterrupted operation after logging out of SSH, [enable startup at boot](installation.md#start-at-boot).
+
+MatterScout checks GitHub once a day for a newer stable release. The first check waits until the service has been running for five minutes. The gateway verifies the download and tests the new image before a brief restart. It defers updates during pairing, while exporting and for 15 minutes after an export.
+
+**Settings → Gateway** shows the installed version and the result of the last automatic check. A failed check retries in an hour. If an installation fails, the gateway waits until the next day to try again. Choose **Disable automatic updates** to return to manual updates.
+
 ### Update an installation
 
 [Back up your gateway](#back-up-the-gateway) before upgrading. In **Settings → Gateway → Check for updates**, review the release notes and confirm the version to install. A running managed service restarts automatically. Restart a standalone binary in its original working directory.
+
+**Upgrading from v0.1.2?** On a managed gateway, update once to get the [automatic update switch](#automatic-updates). For a standalone binary installed with `get.sh`, run `~/.local/bin/matter-gw update` in a regular Linux terminal. The old dashboard can reject an update when running inside the router’s namespace.
 
 **Upgrading from v0.1.0 or v0.1.1?** These versions predate encrypted backups. Stop the gateway and keep a private copy of the entire [state directory](#service-or-foreground), including hidden files.
 
@@ -67,7 +78,7 @@ If the installer is running over SSH, leave that session open. In a separate ter
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:5580:127.0.0.1:5580 operator@gateway.example
 ```
 
-Keep the tunnel open and visit [http://127.0.0.1:5580/](http://127.0.0.1:5580/) in your browser. [Finish first-time setup](installation.md#finish-setup-in-your-browser) or [request a sign-in code](dashboard.md#sign-in) for a running gateway. The same tunnel carries [MCP](agents.md) at `http://127.0.0.1:5580/mcp` with separate credentials.
+Keep the tunnel open. For the sample home, [open the demo](http://127.0.0.1:5580/demo). For a real gateway, visit [http://127.0.0.1:5580/](http://127.0.0.1:5580/). [Finish first-time setup](installation.md#finish-setup-in-your-browser) or [request a sign-in code](dashboard.md#sign-in) for a running gateway. The same tunnel carries [MCP](agents.md) at `http://127.0.0.1:5580/mcp` with separate credentials.
 
 Keep the service on loopback. In native mode, never forward port 8081. Its unauthenticated router API exposes Thread credentials.
 
@@ -82,6 +93,7 @@ The gateway can stay online. MatterScout checks the saved Thread network against
 | Thread and Matter | Network settings and keys, controller identity, paired devices and pending pairings |
 | Devices and rules | Names, rooms, button labels, rule bindings, paused rules and countdown records |
 | Notifications | Channels, filters, webhooks and the contents of `state/scripts/`, including executable handlers |
+| Updates | Automatic update preference and last scheduled check on managed gateways |
 | Access | Browser sessions, agent grants, outstanding codes and invitations with their original expiration limits |
 
 Timers follow the usual [restart checks](rules.md). A pending pairing may still need attention. Live connections, the in-memory event feed and queued deliveries end when the gateway stops. Install host dependencies separately. Browser cookies and agent keys stay on their clients. A new sign-in code from the installer replaces any outstanding browser code.
@@ -96,7 +108,7 @@ An offline check cannot establish a radio connection. Verify Thread attachment a
 
 ## Move to another Linux host
 
-**Run only one copy of a gateway.** The replacement needs the encrypted backup and the original USB radio. Use MatterScout v0.1.2 or later on both hosts. [Update an older gateway](#update-an-installation) to enable export.
+**Run only one copy of a gateway.** The replacement needs the encrypted backup and the original USB radio. Use v0.1.2 or later on the source and install the same or a newer version on the destination. [Update an older gateway](#update-an-installation) to enable export.
 
 Use these steps for a **managed service**. For a native or foreground gateway, [move from the terminal](#move-from-the-terminal).
 
@@ -105,7 +117,7 @@ Use these steps for a **managed service**. For a native or foreground gateway, [
 3. **Stop the old gateway.** In the same browser, choose **Settings → Gateway → Stop this gateway for a move** within 15 minutes. If the data changed, export again. Confirm `systemctl --user is-active matterscout.service` reports `inactive` before disconnecting the radio. This shutdown also disables automatic startup.
 4. **Connect the original radio to the new host.** Run the [gateway installer](installation.md#quick-install) and enter its setup code. If using SSH, point the tunnel at the new host.
 5. **Import the backup.** Choose **Import backup**, select the file, enter the passphrase and choose **Review backup**. Check the counts and confirm **Import backup**. Wait for the installer to report that the gateway is ready.
-6. **Verify the move.** Sign in and check the Thread network, devices, rules, access and notifications. Confirm that a device responds before retiring the old host.
+6. **Verify the move.** Sign in and check the Thread network, devices, rules, access, notifications and update preference. Confirm that a device responds before retiring the old host.
 
 To roll back, stop and disable the replacement **before** moving the radio back. On the original managed host, run `systemctl --user enable --now matterscout.service`. Keep the original installation intact until the move is verified.
 

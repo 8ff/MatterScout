@@ -12,6 +12,7 @@ import re
 import secrets
 import runpy
 import signal
+import socket
 import stat
 import subprocess
 import tempfile
@@ -39,7 +40,7 @@ def podman(*args, data=b""):
 
 
 @contextlib.contextmanager
-def boot(image, command, state):
+def boot(image, command, state, control=None):
     # Only this fixture gets the virtual UART. No USB, D-Bus or port publishing.
     flags = [
         "--pull=never", "--network=none", "--http-proxy=false", "--workdir=/work",
@@ -49,6 +50,8 @@ def boot(image, command, state):
         "--volume", f"{OUTPUT / 'bin'}:/qa:ro", "--volume", f"{state}:/work/state",
         "--volume", f"{state / 'otbr'}:/data",
     ]
+    if control is not None:
+        flags.extend(["--volume", f"{control}:/host/control:ro"])
     cid = podman("create", *flags, image, *command).decode().strip()
     require(re.fullmatch("[a-f0-9]{64}", cid), "Podman did not return a container ID")
     try:
@@ -139,6 +142,25 @@ def join_peer(cid):
     ot(cid, "meshdiag", "topology", "ip6-addrs", "children")
 
 
+def automatic_updates(cid, cookie, enable):
+    path = "/gateway/automatic"
+    status, _, page = dashboard(cid, cookie=cookie, path="/settings")
+    form = re.search(rb'<form [^>]*action="/gateway/automatic">(.*?)</form>', page, re.S)
+    require(status == 200 and form and b"<script" not in page, "Missing managed update control")
+    fields = dict(re.findall(rb'name="([a-z]+)"[^>]*value="([^"]+)"', form[1]))
+    label = b"Enable automatic updates" if enable else b"Disable automatic updates"
+    require(label in form[1] and fields[b"automatic"] == (b"on" if enable else b"off"),
+            "Incorrect automatic update preference")
+    require(dashboard(cid, path=path, form=fields)[0] == 401, "Sign-in must be required")
+    status, headers, _ = dashboard(cid, cookie=cookie, path=path, form=fields)
+    require(status == 303 and headers.get("Location") == "/settings#gateway",
+            "Failed to save automatic update preference")
+    require(dashboard(cid, cookie=cookie, path=path, form=fields)[0] == 422,
+            "An old update form should be rejected")
+    status, _, page = dashboard(cid, cookie=cookie, path="/settings")
+    require(status == 200 and label not in page, "Update switch did not change")
+
+
 def save_backup(cid, cookie):
     status, _, page = dashboard(cid, cookie=cookie, path="/settings")
     token = re.search(rb'name="csrf" value="([0-9a-f]{32})"', page)
@@ -216,13 +238,19 @@ def main():
         build = subprocess.run(["bash", SOURCE / "build.sh"], stdout=output, stderr=output)
     require(build.returncode == 0, f"Could not build virtual radios. See {log}")
 
-    with tempfile.TemporaryDirectory(dir=OUTPUT) as root:
+    with tempfile.TemporaryDirectory(dir=OUTPUT) as root, tempfile.TemporaryDirectory(dir="/tmp") as ipc:
+        # An inert private socket enables managed Settings without connecting
+        # a test controller to the host service manager or the internet.
+        control = Path(ipc) / "control"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as fixture:
+            fixture.bind(str(control))
         state = Path(root) / "state"
         (state / "otbr").mkdir(mode=0o700, parents=True)
         (state / ".starting").mkdir(mode=0o700)
         print("First boot with the installer's marker", flush=True)
-        with boot(image["Id"], command, state) as cid:
+        with boot(image["Id"], command, state, control) as cid:
             before, cookie = exercise(cid, state)
+            automatic_updates(cid, cookie, True)
             archive, password = save_backup(cid, cookie)
 
         print("Reviewing and importing the encrypted download on a clean gateway", flush=True)
@@ -234,8 +262,11 @@ def main():
         require((state / "access.json").read_bytes() == (restored / "access.json").read_bytes(),
                 "Access records changed during the move")
         print("Verifying the original session and network on the replacement", flush=True)
-        with boot(image["Id"], command, restored) as cid:
+        require((state / "updates.json").read_bytes() == (restored / "updates.json").read_bytes(),
+                "Automatic update settings changed during the move")
+        with boot(image["Id"], command, restored, control) as cid:
             after, _ = exercise(cid, restored, cookie)
+            automatic_updates(cid, cookie, False)
         require(before == after, "The migration changed the Thread dataset or identity")
 
         print("Restarting with the restored state", flush=True)

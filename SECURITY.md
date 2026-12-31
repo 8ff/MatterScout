@@ -19,7 +19,7 @@ In the private report, include the version or commit, expected behavior, impact 
 
 ### Browser and agent access
 
-A signed-in browser can check for updates and confirm installation on supported gateways. Stopping and disabling a managed gateway for a move requires a matching export from that browser session within the last 15 minutes. Confirm the download finished before stopping.
+A signed-in browser can check for updates and confirm installation on supported gateways. On the managed service, it can also turn automatic updates on or off. Stopping and disabling a managed gateway for a move requires a matching export from that browser session within the last 15 minutes. Confirm the download finished before stopping.
 
 [MCP agents](docs/agents.md) can read inventory and edit or delete rules, including notification rules. Remote models may receive names, readings and rules. Agent tools cannot install updates, stop the gateway or export backups. The local stdio bridge uses the owner’s permissions. To limit agents to these tools, use HTTP without shell, filesystem or controller socket access.
 
@@ -37,7 +37,7 @@ The [quick install](docs/installation.md#quick-install) runs [get.sh](get.sh) fr
 
 [Managed updates](docs/operations.md#update-an-installation) also check GitHub’s asset digest. Both checks rely on the same GitHub repository, `8ff/MatterScout`. To verify the build separately, [check the attestation](docs/installation.md#manual-download) before installing.
 
-Update checks contact GitHub over HTTPS only on request from the dashboard or terminal. GitHub sees your IP address and ordinary request metadata. MatterScout sends no credentials, installed version or household data.
+Update checks contact GitHub over HTTPS. They run on request or, if you [enable automatic updates](docs/operations.md#automatic-updates), daily on the managed gateway. Failed checks retry after an hour. Backups preserve this choice. GitHub sees your IP address and ordinary request metadata. MatterScout sends no credentials, installed version or household data.
 
 ## If access is shared accidentally
 
@@ -47,10 +47,10 @@ Run these commands as the account that installed the managed gateway.
 | --- | --- |
 | List agent and invite IDs and browser count | `~/.local/bin/matterscout auth status` |
 | Revoke a key or invite | `~/.local/bin/matterscout auth revoke ID` |
-| Sign out all browsers and cancel pending codes | `~/.local/bin/matterscout auth logout` |
+| Sign out all dashboard browsers and cancel the pending sign-in code | `~/.local/bin/matterscout auth logout` |
 
 For a standalone installation, substitute `~/.local/bin/matter-gw auth` in the gateway’s working directory. For a source build, substitute `./matter-ai` in the checkout.
 
-Signing out browsers leaves agent access intact. Review settings and rules after revoking access. Rules can remain active after their author disconnects.
+If a setup code was shared, stop setup and restart it to get a new code. Signing out dashboard browsers leaves agent access intact. Review settings and rules after revoking access. Rules can remain active after their author disconnects.
 
 Replace exposed webhooks at the provider and in **Settings**. If the controller identity or Thread dataset leaks, restrict access to the host and backups. Revoking dashboard access leaves network credentials unchanged.

@@ -144,7 +144,18 @@ jobs:
           fi
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
           notes=(--generate-notes)
-          if [[ $tag == v0.1.2 ]]; then
+          if [[ $tag == v0.1.3 ]]; then
+            notes=()
+            cat > ../notes.md <<EOF
+          **Automatic updates for managed gateways** are now available in **Settings → Gateway**. Turn them on to check GitHub daily and install new stable releases. The gateway restarts briefly after an update. You can switch back to manual updates at any time.
+
+          - The Linux installer now works on rootless Podman hosts without the pasta networking helper, including minimal Debian installations on ARM64.
+          - Encrypted gateway backups preserve your update preference.
+          - Standalone dashboard updates now recognize the regular user who runs the Thread router.
+
+          **Already using MatterScout?** [Back up and update once]($docs/docs/operations.md#update-an-installation) to get the new controls. If you use the v0.1.2 standalone binary, update from a regular Linux terminal.
+          EOF
+          elif [[ $tag == v0.1.2 ]]; then
             # The two earlier releases keep their original, attested history.
             # Supply notes directly instead of comparing across histories.
             notes=()

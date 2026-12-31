@@ -18,7 +18,7 @@ PRIVATE = {
     ".aws/credentials", ".cargo/credentials.toml", ".codex/config.toml", ".env",
     ".env.local", ".envrc", ".netrc", ".npmrc", ".git-credentials", "id_ed25519",
     "tools/.ssh/config", "tests/.aws/credentials", "keys/private.pem", ".agents/local",
-    "state/access.json", "state/native/identity.bin", "state/otbr/thread/dataset",
+    "state/access.json", "state/updates.json", "state/native/identity.bin", "state/otbr/thread/dataset",
     "state-old/native/node-1.json", "state copy/private", "backup_old/network",
     "backup.2026/identity", "backups/home.tgz", "latest-event.json", "0_abc.data",
     "matterscout-backup.tar.age", "move.AgE",

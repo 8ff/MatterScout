@@ -39,6 +39,7 @@ case ${0##*/} in
             "container exists") [[ $3 == matterscout ]]; exit 1 ;;
             "info --format") echo 'true crun' ;;
             "build --pull=missing")
+                [[ " $* " == *" --network=none "* && " $* " == *" --http-proxy=false "* ]]
                 [[ -x ${!#}/payload/usr/local/libexec/matter-gw ]]
                 while [[ $1 != --iidfile ]]; do shift; done
                 echo "$NEW_IMAGE" > "$2" ;;
@@ -124,7 +125,15 @@ def dashboard_control():
     stub = commands / "systemd-run"
     stub.write_text('#!/bin/sh\nset -eu\nprintf "%s\\n" "$@" > "$REQUEST"\n')
     stub.chmod(0o700)
-    control_env = dict(env, REQUEST=str(action))
+    invocation = "f" * 32
+    policy = state / "updates.json"
+    def preference(enabled):
+        policy.write_text(json.dumps(dict(enabled=enabled, revision=1, checked=int(time.time()),
+                                          result={"requested": target})))
+        policy.chmod(0o600)
+        return digest(policy.read_bytes())
+
+    control_env = dict(env, REQUEST=str(action), INVOCATION_ID=invocation)
     with subprocess.Popen([sys.executable, "-I", updater, "--control", CURRENT, PIN, control],
                           env=control_env, stdin=subprocess.DEVNULL) as process:
         try:
@@ -146,6 +155,21 @@ def dashboard_control():
             assert ask("restart") == "stale" and not action.exists()
             assert ask("check") == "available " + target
             assert ask("install 1.2.3.4") == "stale" and not action.exists()
+            # A scheduled check cannot consume the owner's manual review.
+            prefix = f"auto-install {target} "
+            assert ask(prefix + "a"*64) == "stale"
+            assert ask("auto-check") == "available " + target
+            assert ask(prefix + preference(False)) == "unavailable"
+            checksum = preference(True)
+            assert ask(prefix + "d"*64) == "unavailable" and not action.exists()
+            policy.chmod(0o644)
+            assert ask(prefix + checksum) == "unavailable" and not action.exists()
+            policy.chmod(0o600)
+            assert ask(prefix + checksum) == "accepted"
+            job = action.read_text().splitlines()
+            assert job[-7:] == ["--perform", "automatic", PIN, target,
+                                "sha256:" + digest(package), checksum, invocation]
+            assert ask(prefix + checksum) == "stale"
             assert ask("install " + target) == "accepted"
             args = action.read_text().splitlines()
             assert "--user" in args and "--unit=matterscout-maintenance.service" in args
@@ -198,6 +222,22 @@ def dashboard_control():
         helper["perform"]("install", PIN, target, "sha256:" + digest(package))
         assert invoke.call_args.args[0] == [launcher, "update"]
         assert invoke.call_args.kwargs["env"]["MATTERSCOUT_EXPECTED_RELEASE"] == target
+        invoke.reset_mock()
+        helper["perform"](*job[-6:])
+        flags = invoke.call_args.kwargs["env"]
+        assert flags["MATTERSCOUT_AUTO_POLICY"] == checksum
+        assert flags["MATTERSCOUT_AUTO_INVOCATION"] == invocation
+        assert flags["MATTERSCOUT_EXPECTED_DIGEST"] == "sha256:" + digest(package)
+        invoke.reset_mock()
+        preference(False)
+        try:
+            helper["perform"](*job[-6:])
+        except helper["UpdateError"] as err:
+            assert "settings changed" in str(err)
+        else:
+            raise AssertionError("A cancelled automatic update ran")
+        invoke.assert_not_called()
+        policy.unlink()
     assert "release changed" in run("update", rc=1, MATTERSCOUT_EXPECTED_RELEASE=target,
                                     MATTERSCOUT_EXPECTED_DIGEST="sha256:" + "0"*64)
     assert requests == [API] and not applied.exists()
@@ -271,7 +311,7 @@ with tempfile.TemporaryDirectory() as work, HTTPServer(("127.0.0.1", 0), Release
     pin.write_text(PIN + "\n")
     receipt.write_text("".join(f"{digest(p.read_bytes())}  {p}\n" for p in (launcher, unit, pin, updater)))
     for cmd in ("podman systemctl busctl crun newuidmap newgidmap slirp4netns xdg-dbus-proxy "
-                "bluetoothctl setfacl").split():
+                "bluetoothctl").split():
         (commands / cmd).write_text(STUB)
         (commands / cmd).chmod(0o700)
     env = dict(HOME=str(home), OLD_IMAGE=PIN, NEW_IMAGE="b"*64, TARGET=target, TMPDIR=str(tmp),

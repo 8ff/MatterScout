@@ -10,6 +10,7 @@ const COOKIE: &str = "gw_browser";
 pub(super) struct Gate {
     pub store: Store,
     pub(super) saved: Cell<Option<(Digest, Instant, crate::native::transfer::Receipt)>>,
+    pub(super) backup_guard: RefCell<Option<(Instant, std::fs::File)>>,
     pub(super) moving: Cell<Option<Instant>>,
     login_csrf: String,
     #[cfg(test)]
@@ -59,11 +60,25 @@ impl Gate {
         Self {
             store: Store::new(dir),
             saved: Cell::default(),
+            backup_guard: RefCell::default(),
             moving: Cell::default(),
             login_csrf: random_hex(),
             #[cfg(test)]
             signed_in_fixture: false,
         }
+    }
+
+    // A second export attempt revokes permission to stop. It cannot
+    // shorten the restart pause earned by an earlier completed download.
+    pub(super) fn recent_backup(&self) -> bool {
+        let mut guard = self.backup_guard.borrow_mut();
+        if guard
+            .as_ref()
+            .is_some_and(|(at, _)| at.elapsed() >= Duration::from_secs(900))
+        {
+            guard.take();
+        }
+        guard.is_some()
     }
 
     // Older form and routing tests simulate a browser which is already signed in.
