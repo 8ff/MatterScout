@@ -39,7 +39,13 @@ case ${0##*/} in
                 [[ -x ${!#}/payload/usr/local/libexec/matter-gw ]]
                 while [[ $1 != --iidfile ]]; do shift; done
                 echo "$NEW_IMAGE" > "$2" ;;
-            "run --rm") [[ $* == *"--network=none"* && ${!#} == check ]] ;;
+            "run --rm")
+                [[ $* == *"--network=none"* ]]
+                if [[ ${!#} == --version ]]; then
+                    [[ $* == *"--user=65534:65534"* && $* == *"--read-only"* ]]
+                else
+                    [[ ${!#} == check ]]
+                fi ;;
             *) exit 99 ;;
         esac ;;
     systemctl)

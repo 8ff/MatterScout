@@ -242,6 +242,10 @@ elif [[ -f Containerfile && -f payload/usr/local/libexec/matter-gw &&
     # the application is executed by the container, never from this path.
     say 'Installing the prebuilt application. Podman will fetch the pinned router image if needed.'
     cp -R -- Containerfile payload "$context/"
+    # Both extraction and staging use umask 077. COPY preserves those
+    # modes, including /usr itself. Restore access for the unprivileged
+    # status page only in the public payload inside our private context.
+    chmod -R a+rX -- "$context/payload"
 else
     fail 'Run the installer from an intact checkout or a complete Linux package.'
 fi
@@ -263,6 +267,11 @@ if "$update"; then
         fail 'Downloaded image does not match the expected release.'
 fi
 say 'Verifying the gateway image.'
+# The waiting page must be able to start as nobody when TUN is missing.
+# Exercise the installed entrypoint without opening a host socket.
+local_podman run --rm --pull=never --network=none --http-proxy=false \
+    --user=65534:65534 --read-only --cap-drop=all --security-opt=no-new-privileges \
+    "$image" --version >/dev/null
 local_podman run --rm --pull=never --network=none --http-proxy=false \
     --cap-drop=all --security-opt=no-new-privileges "$image" check >/dev/null
 if [[ $mode == --check ]]; then

@@ -91,6 +91,10 @@ case "$cmd" in
                     [[ ! -e $context/deploy/notices/.env && ! -e $context/deploy/notices/LICENSE.key ]]
                 else
                     [[ -x $context/payload/usr/local/libexec/matter-gw && ! -e $context/src ]]
+                    [[ $(stat -c %a "$context") == 700 ]]
+                    for part in usr usr/local usr/local/libexec usr/local/libexec/matter-gw; do
+                        [[ $(stat -c %a "$context/payload/$part") == 755 ]]
+                    done
                 fi
                 [[ ! -e $context/state && ! -e $context/.env && ! -e $context/.git ]]
                 if [[ $FAULT == stopped ]]; then touch "$TMPDIR/built"; fi
@@ -106,10 +110,14 @@ case "$cmd" in
                 if [[ ${!#} == "$IMAGE" ]]; then
                     [[ $* == *"--network=slirp4netns"* && $* == *"--read-only"* ]]
                     [[ $* == *"--publish 127.0.0.1:5580:5580"* ]]
+                elif [[ ${!#} == --version ]]; then
+                    [[ $* == *"--network=none"* && $* == *"--read-only"* && $* == *"--user=65534:65534"* ]]
+                    [[ $* == *"--security-opt=no-new-privileges"* && $FAULT != unprivileged ]]
                 else
                     [[ $* == *"--network=none"* && $* == *"$IMAGE check" ]]
+                    [[ $FAULT != check ]]
                 fi
-                [[ $* != *--volume* && $* != *--device* && $FAULT != check ]] ;;
+                [[ $* != *--volume* && $* != *--device* ]] ;;
             tag) [[ $2 == "$IMAGE" && $3 == "localhost/matterscout:$IMAGE" ]] ;;
             *) exit 99 ;;
         esac ;;
@@ -302,7 +310,9 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     payload.chmod(0o755)
     assert "Check passed" in run("--check")[1]
     payload.chmod(0o700)
-    assert "Check passed" in run("--check")[1]
+    calls, output = run("--check")
+    assert "Check passed" in output and "--user=65534:65534" in calls
+    assert stat.S_IMODE(payload.stat().st_mode) == 0o700
     write(payload, '#!/usr/bin/env bash\nset -eu\nif [[ ${1:-} == --version ]]; then exit 0; fi\n'
                    '[[ $# == 0 && $PWD == "$TMPDIR"/* && ! -e state ]]\necho setup-page\n', 0o755)
     # Exercise the same self-extracting header as the release with a tiny,
@@ -337,7 +347,7 @@ with tempfile.TemporaryDirectory(prefix="matterscout-installer-") as directory:
     # Reject malformed or unavailable images and a failing controller check
     # before changing the installation. Standalone checks need no radio.
     assert " run " not in run("--no-start", image="z", rc=1)[0]
-    for fault in ("missing", "check"):
+    for fault in ("missing", "unprivileged", "check"):
         calls, _ = run("--no-start", fault=fault, rc=1)
         assert " tag " not in calls
     assert not list(home.iterdir())
