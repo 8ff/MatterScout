@@ -15,10 +15,11 @@ use async_signal::{Signal, Signals};
 use futures_lite::{StreamExt, future::block_on};
 use std::net::Ipv4Addr;
 
-fn listener() -> Result<Async<TcpListener>> {
-    // The container port is published only on host loopback. A standalone
-    // binary always binds loopback, even when run as root.
-    let image = crate::container::enabled()
+fn listener(loopback: bool) -> Result<Async<TcpListener>> {
+    // Only a container with its own network needs an externally forwarded
+    // socket. The TUN-independent waiting page always uses host loopback.
+    let image = !loopback
+        && crate::container::enabled()
         && ["/run/.containerenv", "/.dockerenv"]
             .iter()
             .any(|p| std::path::Path::new(p).is_file());
@@ -60,13 +61,13 @@ async fn host_status(status: &Cell<Setup>) -> Result<()> {
     }
 }
 
-pub(crate) fn waiting() -> Result<()> {
-    let socket = listener()?;
+pub(crate) fn waiting(loopback: bool) -> Result<()> {
+    let socket = listener(loopback)?;
     let image = crate::container::enabled();
     let status = Cell::new(if image {
         Setup::Missing
     } else {
-        stack::setup_status()
+        stack::service_status()
     });
     println!("Waiting for gateway hardware. Open http://127.0.0.1:5580/ for details.");
     block_on(or(
@@ -79,7 +80,7 @@ pub(crate) fn waiting() -> Result<()> {
             }
             while status.get() != Setup::Detected {
                 Timer::after(Duration::from_secs(2)).await;
-                status.set(blocking::unblock(stack::setup_status).await);
+                status.set(blocking::unblock(stack::service_status).await);
             }
             Ok(())
         },
@@ -87,7 +88,7 @@ pub(crate) fn waiting() -> Result<()> {
 }
 
 pub(crate) fn recovery() -> Result<()> {
-    let socket = listener()?;
+    let socket = listener(true)?;
     println!("Open http://127.0.0.1:5580/ for recovery guidance. Stop with Ctrl+C.");
     block_on(or(
         shutdown(),
@@ -98,7 +99,7 @@ pub(crate) fn recovery() -> Result<()> {
 }
 
 pub(crate) fn run() -> Result<()> {
-    let socket = listener()?;
+    let socket = listener(false)?;
     let home = RefCell::new(Home::new());
     let server = Server {
         view: || home.borrow().data.clone(),

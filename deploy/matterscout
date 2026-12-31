@@ -201,21 +201,32 @@ if [[ $1 == cleanup-stopped ]]; then exit 0; fi
 shopt -s nullglob
 # Keep the waiting page separate from the named gateway, state and BlueZ.
 # Only a fixed status byte reaches the page. Never pass serial numbers.
+tun_ready() {
+    [[ -c /dev/net/tun && -r /dev/net/tun && -w /dev/net/tun ]]
+}
 radio_status() {
     radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
     if (( ${#radios[@]} == 0 )); then issue=M
     elif (( ${#radios[@]} > 1 )); then issue=D
     elif [[ ! -c ${radios[0]} || ! -r ${radios[0]} || ! -w ${radios[0]} ]]; then issue=A
-    elif [[ ! -c /dev/net/tun || ! -r /dev/net/tun || ! -w /dev/net/tun ]]; then issue=T
+    elif ! tun_ready; then issue=T
     else issue=
     fi
 }
 radio_status
 if [[ -n $issue ]]; then
+    page_network=(--network=slirp4netns --publish 127.0.0.1:5580:5580)
+    page_args=(radio-wait)
+    if ! tun_ready; then
+        # slirp4netns needs TUN to publish a port. The unprivileged status
+        # process can instead bind host loopback directly until TUN is ready.
+        page_network=(--network=host --user=65534:65534)
+        page_args=(radio-wait --loopback)
+    fi
     coproc USB_PAGE {
         exec podman --remote=false run --rm --interactive --pull=never --http-proxy=false \
-            --read-only --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
-            --publish 127.0.0.1:5580:5580 "$image" radio-wait >&2
+            --read-only --cap-drop=all --security-opt=no-new-privileges \
+            "${page_network[@]}" "$image" "${page_args[@]}" >&2
     }
     page_pid=$USB_PAGE_PID
     page_input=${USB_PAGE[1]}

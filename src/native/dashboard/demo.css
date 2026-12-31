@@ -16,6 +16,7 @@
 .demo-press button{flex:auto;background:var(--remote-tint);color:var(--remote);border:1px solid var(--control)}
 .demo-press button:hover{border-color:currentColor}
 .usb-guide{margin:clamp(1rem,8vh,6rem) auto;padding:clamp(1.25rem,3vw,2.15rem);max-width:46rem;gap:2rem}
+.usb-guide>div:last-child{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .usb-art{flex:none;display:grid;place-items:center;width:8rem;aspect-ratio:1;border-radius:50%;background:var(--tint)}
 .usb-art .product-art{width:95%;height:auto}
 .usb-guide h2{font-size:clamp(1.35rem,3vw,1.7rem)}
@@ -34,5 +35,5 @@
   .usb-guide{flex-direction:column;gap:1.3rem;align-items:start}
   .usb-art{width:6rem}
   .usb-actions{display:block}
-  .usb-guide a{display:flex;justify-content:center;margin:1rem 0 0}
+  .usb-guide a{display:flex;justify-content:center;margin:1rem 0 0;white-space:normal;text-align:center}
 }

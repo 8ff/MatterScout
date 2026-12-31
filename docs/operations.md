@@ -299,6 +299,7 @@ To roll back, stop the new controller and router before moving the stick back.
 | --- | --- |
 | No USB stick detected | The Docker trial has no USB access. Use the [gateway installer](installation.md#quick-install) for real devices. If an installed gateway starts without its radio, reconnect the same stick. The waiting page retries automatically. When it closes, allow a minute for Thread to start, then refresh the dashboard. |
 | No SLZB-07 or permission denied | Check the base model, firmware and [serial permissions](installation.md). Temporary ACLs disappear on unplug. A user manager started before a group change needs to restart. |
+| Thread network interface unavailable | Check that `/dev/net/tun` is a character device the gateway account can read and write. [Prepare the host](installation.md#prepare-the-host) before retrying. |
 | Container won't start | Check rootless Podman, crun, slirp4netns, `/dev/net/tun` and port 5580. Native mode also needs port 8081. Stop the old gateway before switching modes. |
 | Unexpected container or mount | Use the account that installed the gateway. Check the image pin, container name, labels and data paths. The launcher refuses to replace an active or unrelated container. |
 | Saved state is incomplete | Check the service log and [verify the backup](#check-a-packaged-backup-offline). Keep the data intact while diagnosing. Deleting files can lose the controller identity or network. |

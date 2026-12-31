@@ -162,6 +162,23 @@ def main():
                     run("rm", "--force", record.read_text().strip())
                 if child.poll() is None:
                     child.terminate()
+    # Prove the TUN-independent path binds only loopback. Use a private
+    # namespace for the test, even if a real gateway runs on this computer.
+    cid = run("run", "--detach", "--interactive", "--pull=never", "--network=none",
+              "--user=65534:65534", "--read-only", "--cap-drop", "ALL",
+              "--security-opt=no-new-privileges", args.image, "radio-wait", "--loopback")
+    assert re.fullmatch("[0-9a-f]{64}", cid)
+    try:
+        for _ in range(40):
+            listeners = [line.split()[1] for line in run("exec", cid, "cat", "/proc/net/tcp").splitlines()[1:]
+                         if line.split()[3] == "0A"]
+            if listeners:
+                break
+            time.sleep(0.1)
+        assert listeners == [f"0100007F:{5580:04X}"], listeners
+    finally:
+        run("rm", "--force", cid)
+
     # Managed startup must reject a missing state mount before it can start
     # the router. Never fall back to a fresh setup from that command.
     managed = subprocess.run([*engine, "run", "--rm", "--pull=never", "--network=none",

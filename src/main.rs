@@ -36,7 +36,10 @@ enum Action {
     Update,
     /// Status page used by the host while a previously installed radio is missing.
     #[command(hide = true)]
-    RadioWait,
+    RadioWait {
+        #[arg(long)]
+        loopback: bool,
+    },
     /// Resume the saved Thread network and verify the border router.
     Up,
     /// Start the router and run the dashboard and rules using existing state only.
@@ -99,7 +102,7 @@ fn main() -> Result<ExitCode> {
             Action::Devices(native::Command::Check)
                 | Action::DecodeQr
                 | Action::Start
-                | Action::RadioWait
+                | Action::RadioWait { .. }
         )
     {
         container::check_runtime()?;
@@ -130,7 +133,7 @@ fn main() -> Result<ExitCode> {
             }
             native::demo::run()
         }
-        Action::RadioWait => native::demo::waiting(),
+        Action::RadioWait { loopback } => native::demo::waiting(loopback),
         Action::Serve => return serve(&router, false),
         Action::ContainerPrepare => container::prepare(),
         Action::ContainerStart => container::start(&router),
@@ -222,10 +225,10 @@ fn serve(router: &Router, interactive: bool) -> Result<ExitCode> {
                 }
                 return Ok(ExitCode::from(78));
             }
-            if stack::setup_status() == stack::Setup::Detected {
+            if stack::service_status() == stack::Setup::Detected {
                 break;
             }
-            native::demo::waiting()?;
+            native::demo::waiting(true)?;
         }
         stack::start_service()?;
         wait_for(|| router.state())?;
