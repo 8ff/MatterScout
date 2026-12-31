@@ -205,6 +205,15 @@ pub(crate) fn setup_status() -> Setup {
     }
 }
 
+pub(crate) fn service_status() -> Setup {
+    let status = setup_status();
+    if status == Setup::Detected && accessible_device(Path::new("/dev/net/tun")).is_err() {
+        Setup::Tunnel
+    } else {
+        status
+    }
+}
+
 fn select_radio(paths: impl Iterator<Item = PathBuf>) -> Result<PathBuf> {
     let mut matches = paths.filter(|p| supported_radio(p));
     let port = matches
@@ -228,23 +237,28 @@ pub fn radio() -> Result<PathBuf> {
             .collect::<std::io::Result<Vec<_>>>()?;
         select_radio(paths.into_iter())?
     };
+    accessible_device(&port).context("Check SLZB-07 serial permissions or the dialout group.")?;
+    Ok(port)
+}
+
+fn accessible_device(port: &Path) -> Result<()> {
     ensure!(
         port.metadata()?.file_type().is_char_device(),
-        "Invalid SLZB-07 serial device"
+        "Invalid character device"
     );
     // Account for ACLs without opening the serial port, which can reset a running radio.
     for access in ["-r", "-w"] {
         ensure!(
             bounded(
                 "test",
-                &[access, port.to_str().context("Invalid USB serial path")?]
+                &[access, port.to_str().context("Invalid device path")?]
             )?
             .status
             .success(),
-            "Need read/write access to the SLZB-07. Check the dialout group or device ACL."
+            "Need read/write access to the device."
         );
     }
-    Ok(port)
+    Ok(())
 }
 
 fn run(program: &str, args: &[&str]) -> Result<String> {

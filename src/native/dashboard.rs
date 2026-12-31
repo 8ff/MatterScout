@@ -476,7 +476,7 @@ fn radio_page(theme: Theme, status: crate::stack::Setup, waiting: bool) -> Strin
     .unwrap();
     if status == Setup::Recovery {
         html.push_str(r#"<p>Stop this page with Ctrl+C before retrying.</p>
-<a class="primary" href="https://github.com/8ff/MatterScout/blob/main/docs/operations.md#troubleshooting" rel="noreferrer">Troubleshooting and recovery</a>"#);
+<a class="primary" href="https://github.com/8ff/MatterScout/blob/main/docs/operations.md#troubleshooting" rel="noreferrer">Recovery guide</a>"#);
     } else if waiting {
         write!(html, r#"<p>MatterScout will retry automatically. If this page stops responding while the gateway starts, refresh in a minute.</p>
 <a class="primary" href="/">{} Check again</a>"#,icon("refresh")).unwrap();

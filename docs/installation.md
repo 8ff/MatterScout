@@ -105,10 +105,15 @@ Choose **Try sample devices**. Try the wall switch, change a rule or view the Th
 
 ### Standalone binary
 
-On 64-bit GNU/Linux run the [download script](../get.sh) as a regular user with `curl`, `awk`, GNU tar, coreutils and diffutils. Then start the binary in an empty directory.
+On 64-bit GNU/Linux run the [download script](../get.sh) as a regular user with `curl`, `awk`, GNU tar, coreutils and diffutils. Use an empty directory to try the dashboard.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/8ff/MatterScout/main/get.sh | sh
+```
+
+After the terminal confirms installation, start the dashboard.
+
+```sh
 ~/.local/bin/matter-gw
 ```
 

@@ -46,6 +46,8 @@ Thread network key. Keep this port private.
 
 With no gateway mounts, the [image](../Containerfile) starts the setup dashboard. The [sample server](../src/native/web/demo.rs) uses the same page renderers and a separate, in-memory inventory. Its routes cannot invoke the live controller, sign in a browser or connect an agent. The managed launcher explicitly requests `container-start` after preparing devices and state. When a configured gateway starts without its radio, the launcher serves a waiting page without mounting the private state, devices or proxy. It releases the port before resuming the gateway.
 
+If the account cannot use `/dev/net/tun`, the normal network forwarder cannot start. In that case only the status page uses host networking. It runs as an unprivileged user with all capabilities dropped, a read-only filesystem, no gateway mounts and a listener bound to `127.0.0.1`. The router and controller still require their private network.
+
 ## Where requests enter
 
 - The [web server](../src/native/web.rs) delivers the [dashboard](dashboard.md)

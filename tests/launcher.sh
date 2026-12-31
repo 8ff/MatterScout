@@ -61,9 +61,13 @@ elif cmd == "container":
         assert args[-1] in (cid, "matterscout")
         print(json.dumps([json.loads(record.read_text())]))
 elif cmd == "run":
-    assert args[-2:] == ["b" * 64, "radio-wait"]
-    assert args[args.index("--publish")+1] == "127.0.0.1:5580:5580"
-    for flag in ("--interactive", "--rm", "--read-only", "--network=slirp4netns",
+    if (root/"tun").exists():
+        assert args[-2:] == ["b" * 64, "radio-wait"] and "--network=slirp4netns" in args
+        assert args[args.index("--publish")+1] == "127.0.0.1:5580:5580"
+    else:
+        assert args[-3:] == ["b" * 64, "radio-wait", "--loopback"]
+        assert "--network=host" in args and "--publish" not in args and "--user=65534:65534" in args
+    for flag in ("--interactive", "--rm", "--read-only",
                  "--pull=never", "--http-proxy=false", "--cap-drop=all", "--security-opt=no-new-privileges"):
         assert flag in args
     assert not any(flag in args for flag in ("--volume", "--device", "--name", "--env"))
@@ -231,6 +235,8 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
     # No state, proxy or gateway is attached to the temporary waiting page.
     radio.unlink()
     for reconnect in (False, True):
+        if not reconnect:
+            (root/"tun").unlink()
         with subprocess.Popen([entry,"start"], env=dict(env,SIM="exit"), start_new_session=True) as p:
             def wait_for_issue(code):
                 notice = root / "waiting"
@@ -258,6 +264,7 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
                     wait_for_issue("T")
                     (root/"tun").symlink_to("/dev/null")
                 else:
+                    (root/"tun").symlink_to("/dev/null")
                     p.terminate()
                 assert p.wait(timeout=7) == (78 if reconnect else 0)
                 assert not (root/"waiting").exists()
