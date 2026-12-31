@@ -298,8 +298,8 @@ impl Setup {
                 Some(Err(status)) => response(status, "", ""),
                 None => response("408 Request Timeout", "", ""),
             };
-            let output = Zeroizing::new(output);
-            let _ = deadline(IO_LIMIT, stream.write_all(output.as_bytes())).await;
+            write_reply(&mut stream, output, IO_LIMIT).await;
+            finish_connection(&mut stream).await;
         }
         Ok(())
     }

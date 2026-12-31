@@ -10,7 +10,7 @@ mod photo;
 use std::{
     cell::{Cell, RefCell},
     io::ErrorKind,
-    net::{TcpListener, TcpStream},
+    net::{Shutdown, TcpListener, TcpStream},
     time::{Duration, Instant},
 };
 
@@ -254,6 +254,22 @@ async fn serve_ui(
     or(pair(), pair()).await
 }
 
+// A rejected form may still be arriving when we send the error page.
+// Closing a socket with unread bytes can reset TCP and discard that page.
+// Send EOF first, then discard at most one normal form for a short time.
+// Never parse the remaining bytes as another command.
+async fn finish_connection(stream: &mut Async<TcpStream>) {
+    if stream.get_ref().shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    let _ = deadline(Duration::from_millis(100), async {
+        let mut rest = stream.take(MAX_DEVICE_FORM as u64);
+        let mut scratch = Zeroizing::new([0_u8; 1024]);
+        while let Ok(1..) = rest.read(&mut scratch[..]).await {}
+    })
+    .await;
+}
+
 async fn worker(
     listener: &Async<TcpListener>,
     handle: &impl AsyncFn(&mut Async<TcpStream>),
@@ -276,6 +292,7 @@ async fn worker(
         };
         // Never retry a command or stop serving if a browser disconnects.
         handle(&mut stream).await;
+        finish_connection(&mut stream).await;
         yield_now().await;
     }
 }
@@ -1253,6 +1270,35 @@ mod tests {
         Cursor::new(format!(
             "GET {path} HTTP/1.1\r\nHost: localhost:5580\r\n\r\n"
         ))
+    }
+
+    #[test]
+    fn early_form_rejection_delivers_the_response_before_closing() -> Result<()> {
+        block_on(async {
+            let listener = Async::<TcpListener>::bind(([127, 0, 0, 1], 0))?;
+            let address = listener.get_ref().local_addr()?;
+            let request = post(FORM);
+            let header = request.len() - FORM.len();
+            let expected = response(FORBIDDEN, "", "");
+            // Model a page that rejects a form from its headers alone. Hold
+            // the body in the socket regardless of how TCP groups the writes.
+            let server = serve_pages(&listener, async |stream| {
+                let mut bytes = vec![0; header];
+                stream.read_exact(&mut bytes).await.unwrap();
+                expected.clone()
+            });
+            let client = async {
+                let mut socket = Async::<TcpStream>::connect(address).await?;
+                socket.write_all(request.as_bytes()).await?;
+                let mut reply = String::new();
+                socket.read_to_string(&mut reply).await?;
+                assert_eq!(reply, expected);
+                Ok(())
+            };
+            deadline(IO_LIMIT, or(server, client))
+                .await
+                .context("No end of response")?
+        })
     }
 
     fn parse(data: &str) -> Parsed<Request> {
