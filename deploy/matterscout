@@ -199,7 +199,44 @@ fi
 if [[ $1 == cleanup-stopped ]]; then exit 0; fi
 
 shopt -s nullglob
-radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
+# Keep the waiting page separate from the named gateway, state and BlueZ.
+# Only a fixed status byte reaches the page. Never pass serial numbers.
+radio_status() {
+    radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
+    if (( ${#radios[@]} == 0 )); then issue=M
+    elif (( ${#radios[@]} > 1 )); then issue=D
+    elif [[ ! -c ${radios[0]} || ! -r ${radios[0]} || ! -w ${radios[0]} ]]; then issue=A
+    elif [[ ! -c /dev/net/tun || ! -r /dev/net/tun || ! -w /dev/net/tun ]]; then issue=T
+    else issue=
+    fi
+}
+radio_status
+if [[ -n $issue ]]; then
+    coproc USB_PAGE {
+        exec podman --remote=false run --rm --interactive --pull=never --http-proxy=false \
+            --read-only --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
+            --publish 127.0.0.1:5580:5580 "$image" radio-wait >&2
+    }
+    page_pid=$USB_PAGE_PID
+    page_input=${USB_PAGE[1]}
+    # On stop, close the input pipe before releasing the installation lock.
+    trap 'exec {page_input}>&-; wait "$page_pid" || true' EXIT
+    trap 'exit 0' HUP INT TERM
+    sent=
+    while [[ -n $issue ]]; do
+        kill -0 "$page_pid" 2>/dev/null || fail 'The USB waiting page stopped. Check the service log.'
+        if [[ $sent != "$issue" ]]; then
+            printf '%s' "$issue" >&"$page_input"
+            sent=$issue
+        fi
+        sleep 2
+        radio_status
+    done
+    exec {page_input}>&-
+    trap - EXIT
+    wait "$page_pid" || fail 'The USB waiting page stopped unexpectedly.'
+    trap - HUP INT TERM
+fi
 (( ${#radios[@]} == 1 )) || fail 'Connect exactly one base SMLIGHT SLZB-07.'
 radio=${radios[0]}
 for dev in "$radio" /dev/net/tun; do
@@ -259,7 +296,7 @@ created=$(local_podman create --name matterscout --pull=never --http-proxy=false
     --cap-add NET_ADMIN,NET_RAW --sysctl net.ipv6.conf.all.forwarding=1 \
     --group-add keep-groups --device "$radio:/dev/slzb07" --device /dev/net/tun \
     --volume "$state:/work/state" --volume "$state/otbr:/data" --volume "$socket:/host/bluez:ro" \
-    "$image")
+    "$image" container-start)
 [[ $created =~ ^[0-9a-f]{64}$ ]] || fail 'Podman did not return a full container ID.'
 checked=$(container_id "$created" stopped "${run_dir##*/}") || fail 'Could not verify the created container.'
 [[ $checked == "$created" ]] || fail 'Unexpected container ID.'

@@ -60,7 +60,19 @@ elif cmd == "container":
     else:
         assert args[-1] in (cid, "matterscout")
         print(json.dumps([json.loads(record.read_text())]))
+elif cmd == "run":
+    assert args[-2:] == ["b" * 64, "radio-wait"]
+    assert args[args.index("--publish")+1] == "127.0.0.1:5580:5580"
+    for flag in ("--interactive", "--rm", "--read-only", "--network=slirp4netns",
+                 "--pull=never", "--http-proxy=false", "--cap-drop=all", "--security-opt=no-new-privileges"):
+        assert flag in args
+    assert not any(flag in args for flag in ("--volume", "--device", "--name", "--env"))
+    while issue := sys.stdin.buffer.read(1):
+        assert issue in (b"M", b"D", b"A", b"T")
+        (root / "waiting").write_bytes(issue)
+    (root / "waiting").unlink()
 elif cmd == "create":
+    assert args.pop() == "container-start"
     assert "--pull=never" in args and args[-1] == "b" * 64
     def values(flag):
         return [args[i+1] for i, arg in enumerate(args) if arg == flag]
@@ -216,9 +228,44 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
     run("start", rc=1, mode="legacy")
     run("start", rc=1, mode="uncertain")
     extra = root / "usb-SMLIGHT_SMLIGHT_SLZB-07_second"
-    extra.symlink_to("/dev/null")
-    run("start", rc=1)
-    extra.unlink()
+    # No state, proxy or gateway is attached to the temporary waiting page.
+    radio.unlink()
+    for reconnect in (False, True):
+        with subprocess.Popen([entry,"start"], env=dict(env,SIM="exit"), start_new_session=True) as p:
+            def wait_for_issue(code):
+                notice = root / "waiting"
+                for _ in range(300):
+                    if notice.exists() and notice.read_text() == code:
+                        break
+                    assert p.poll() is None
+                    time.sleep(0.02)
+                else:
+                    raise AssertionError("No waiting page for " + code)
+                assert not record.exists() and not (root/"proxy").exists()
+            try:
+                wait_for_issue("M")
+                assert not record.exists() and not list(runtime.iterdir())
+                run("ready", rc=1)
+                if reconnect:
+                    radio.touch()
+                    wait_for_issue("A")
+                    extra.symlink_to("/dev/null")
+                    wait_for_issue("D")
+                    radio.unlink()
+                    extra.unlink()
+                    radio.symlink_to("/dev/null")
+                    (root/"tun").unlink()
+                    wait_for_issue("T")
+                    (root/"tun").symlink_to("/dev/null")
+                else:
+                    p.terminate()
+                assert p.wait(timeout=7) == (78 if reconnect else 0)
+                assert not (root/"waiting").exists()
+                assert (root/"started").exists() == reconnect
+                assert not record.exists() and not list(runtime.iterdir())
+            finally:
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGKILL)
     # Only the installer writes the marker. The image verifies its contents.
     pending = state/".starting"
     pending.mkdir(mode=0o700)

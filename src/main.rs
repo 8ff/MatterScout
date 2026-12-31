@@ -23,13 +23,20 @@ use router::Router;
 #[command(version, about = "MatterScout · Local control for Matter over Thread")]
 struct Cli {
     #[command(subcommand)]
-    command: Action,
+    command: Option<Action>,
 }
 
 #[derive(Subcommand)]
 enum Action {
     #[command(flatten)]
     Devices(native::Command),
+    /// Open the setup dashboard or resume a configured native gateway in this directory.
+    Start,
+    /// Update the standalone binary installed by get.sh from GitHub Releases.
+    Update,
+    /// Status page used by the host while a previously installed radio is missing.
+    #[command(hide = true)]
+    RadioWait,
     /// Resume the saved Thread network and verify the border router.
     Up,
     /// Start the router and run the dashboard and rules using existing state only.
@@ -79,11 +86,20 @@ enum PowerState {
 
 fn main() -> Result<ExitCode> {
     let router = Router::new();
-    let action = Cli::parse().command;
+    let action = Cli::parse().command.unwrap_or(Action::Start);
+    if matches!(action, Action::Update) {
+        ensure!(
+            !container::enabled(),
+            "Run matterscout update on the gateway host."
+        );
+    }
     if container::enabled()
         && !matches!(
             action,
-            Action::Devices(native::Command::Check) | Action::DecodeQr
+            Action::Devices(native::Command::Check)
+                | Action::DecodeQr
+                | Action::Start
+                | Action::RadioWait
         )
     {
         container::check_runtime()?;
@@ -105,7 +121,17 @@ fn main() -> Result<ExitCode> {
     }
     match action {
         Action::Devices(cmd) => cmd.execute(),
-        Action::Serve => return serve(&router),
+        Action::Update => update_binary(),
+        Action::Start => {
+            // A bare launch never initializes the radio or replaces a lost identity.
+            // Re-enter exactly as serve does after switching network namespaces.
+            if !container::enabled() && (stack::reentered() || stack::has_local_state()) {
+                return serve(&router, true);
+            }
+            native::demo::run()
+        }
+        Action::RadioWait => native::demo::waiting(),
+        Action::Serve => return serve(&router, false),
         Action::ContainerPrepare => container::prepare(),
         Action::ContainerStart => container::start(&router),
         Action::Mcp => native::mcp::serve(),
@@ -159,17 +185,47 @@ fn main() -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn serve(router: &Router) -> Result<ExitCode> {
+fn update_binary() -> Result<()> {
+    let home = std::env::var_os("HOME").context("Set HOME to your home directory.")?;
+    let link = std::path::PathBuf::from(home).join(".local/bin/matter-gw");
+    ensure!(
+        link.is_symlink() && link.canonicalize().ok().as_ref() == Some(&std::env::current_exe()?),
+        "Only the standalone binary installed by get.sh can self-update. For a managed gateway, use matterscout update."
+    );
+    let status = std::process::Command::new("sh")
+        .args([
+            "-c",
+            include_str!("../get.sh"),
+            "get.sh",
+            "--update-from",
+            env!("CARGO_PKG_VERSION"),
+        ])
+        .status()
+        .context("Cannot run the built-in updater")?;
+    ensure!(status.success(), "The standalone binary did not update.");
+    Ok(())
+}
+
+fn serve(router: &Router, interactive: bool) -> Result<ExitCode> {
     // enter_thread_network re-execs this command after switching network
     // namespaces. Only the initial process can use the host's loopback API.
     if !stack::reentered() {
-        // Invalid transfers need manual repair. A missing USB radio can
-        // recover automatically on a later service attempt.
-        if let Err(e) = stack::validate_service_state().and_then(|_| {
-            retry_store_lock(native::validate_service_store, Duration::from_millis(250))
-        }) {
-            eprintln!("Cannot start from the saved gateway state. {e:#}");
-            return Ok(ExitCode::from(78));
+        // Do not present a broken restore as a new installation. Recheck
+        // the saved identity after a potentially long wait for the radio.
+        loop {
+            if let Err(e) = stack::validate_service_state().and_then(|_| {
+                retry_store_lock(native::validate_service_store, Duration::from_millis(250))
+            }) {
+                eprintln!("Cannot start from the saved gateway state. {e:#}");
+                if interactive {
+                    native::demo::recovery()?;
+                }
+                return Ok(ExitCode::from(78));
+            }
+            if stack::setup_status() == stack::Setup::Detected {
+                break;
+            }
+            native::demo::waiting()?;
         }
         stack::start_service()?;
         wait_for(|| router.state())?;
@@ -289,6 +345,7 @@ mod service_tests {
             Cli::try_parse_from(args.split_whitespace())
                 .unwrap()
                 .command
+                .unwrap()
         };
         assert!(!unit.lines().any(|line| line.starts_with("ExecStartPre=")));
         assert!(matches!(parse("ExecStart="), Action::Serve));

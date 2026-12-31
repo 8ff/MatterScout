@@ -14,8 +14,8 @@ pub(super) use preferences::Theme;
 
 use events::changes;
 use home::{home, metric, outlet};
-#[cfg(test)]
 mod samples;
+pub(super) use samples::{demo_home, demo_map};
 mod topology;
 
 use super::{
@@ -75,8 +75,9 @@ pub(super) struct Health {
     pub failures: u8,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Snapshot {
+    pub demo: bool,
     pub theme: Theme,
     pub access: super::auth::View,
     pub settings: super::settings::View,
@@ -375,6 +376,7 @@ fn icon(kind: &str) -> String {
     )
 }
 
+const DEMO_STYLE: &str = include_str!("dashboard/demo.css");
 const STYLE: &str = concat!(
     include_str!("dashboard/style.css"),
     include_str!("dashboard/themes.css"),
@@ -420,6 +422,74 @@ fn document(title: &str, styles: &[&str], theme: Theme) -> String {
         html.push_str(css);
     }
     html.push_str(r##"</style></head><body><a class="skip" href="#main">Skip to content</a>"##);
+    html
+}
+
+/// These public pages never contain saved device names, credentials or paths.
+pub(super) fn setup(theme: Theme, status: crate::stack::Setup) -> String {
+    radio_page(theme, status, false)
+}
+
+pub(super) fn waiting(theme: Theme, status: crate::stack::Setup) -> String {
+    radio_page(theme, status, true)
+}
+
+fn radio_page(theme: Theme, status: crate::stack::Setup, waiting: bool) -> String {
+    use crate::stack::Setup;
+    let (title, hint) = match status {
+        Setup::Missing => (
+            "No USB stick detected",
+            "Connect one base SMLIGHT SLZB-07 with OpenThread RCP firmware to the Linux gateway.",
+        ),
+        Setup::Multiple => (
+            "More than one USB stick detected",
+            "Leave just the SMLIGHT SLZB-07 for this gateway connected, then try again.",
+        ),
+        Setup::Access => (
+            "USB stick unavailable",
+            "Check that the gateway user can read and write the SLZB-07 serial device. Close other programs using it.",
+        ),
+        Setup::Tunnel => (
+            "Thread network interface unavailable",
+            "Enable /dev/net/tun and allow the gateway account to read and write it.",
+        ),
+        Setup::Recovery => (
+            "Check your saved gateway",
+            "MatterScout couldn't open this directory's gateway data. Stop any other controller, check permissions and restore the matching backup if needed. Do not initialize a new network.",
+        ),
+        Setup::Detected => (
+            "Set up your gateway",
+            "The SLZB-07 is visible. To pair real accessories, install the gateway on this Linux host. If you already have a gateway, restore your saved network before installing.",
+        ),
+    };
+    let mut html = document(title, &[DEMO_STYLE], theme);
+    html.push_str(products::defs());
+    html.push_str(BRAND);
+    write!(
+        html,
+        r#"</div></header><main id="main" class="wrap" tabindex="-1">
+<article class="usb-guide" aria-labelledby="radio-status"><div class="usb-art">{}</div><div>
+<small class="usb-label">Thread gateway</small><h2 id="radio-status" role="status">{title}</h2>
+<p>{hint}</p>"#,
+        products::art("gateway")
+    )
+    .unwrap();
+    if status == Setup::Recovery {
+        html.push_str(r#"<p>Stop this page with Ctrl+C before retrying.</p>
+<a class="primary" href="https://github.com/8ff/MatterScout/blob/main/docs/operations.md#troubleshooting" rel="noreferrer">Troubleshooting and recovery</a>"#);
+    } else if waiting {
+        write!(html, r#"<p>MatterScout will retry automatically. If this page stops responding while the gateway starts, refresh in a minute.</p>
+<a class="primary" href="/">{} Check again</a>"#,icon("refresh")).unwrap();
+    } else {
+        if crate::container::enabled() && status == Setup::Missing {
+            html.push_str("<p>This container can only see USB devices shared with it. To use a real stick, run the gateway installer on the host.</p>");
+        }
+        write!(html,r#"<div class="usb-actions"><a class="primary" href="/demo">Try sample devices {}</a><a href="/">{} Check again</a></div>"#,icon("arrow"),icon("refresh")).unwrap();
+        html.push_str(
+            r#"<small>Sample devices work without hardware. Changes are temporary.</small>"#,
+        );
+    }
+    html.push_str(r#"<a class="usb-link" href="https://github.com/8ff/MatterScout/blob/main/docs/installation.md#quick-install" rel="noreferrer">Installation and USB setup guide</a></div></article></main></body></html>"#);
     html
 }
 
@@ -499,7 +569,13 @@ fn start(
         Page::Settings => ("Settings", &[PREFERENCES, ACCESS_STYLE]),
         Page::Events | Page::DeviceEvents(_) => ("Events", &[EVENTS_STYLE]),
     };
-    let mut html = document(title, styles, data.theme);
+    let mut html = if data.demo {
+        let mut extra = styles.to_vec();
+        extra.push(DEMO_STYLE);
+        document(title, &extra, data.theme)
+    } else {
+        document(title, styles, data.theme)
+    };
     if matches!(section, Page::Device(_) | Page::Pair | Page::Progress) {
         html.push_str(products::defs());
     }
@@ -534,7 +610,14 @@ fn start(
         .unwrap();
     }
     html.push_str("</nav>");
-    if !data.preview {
+    if data.demo {
+        write!(
+            html,
+            r#"<a class="primary add" href="/setup">{} Exit demo</a>"#,
+            icon("gateway")
+        )
+        .unwrap();
+    } else if !data.preview {
         let (url, label) = if data.pairing.running() {
             ("/pair/status", "Pairing…")
         } else {
@@ -548,6 +631,18 @@ fn start(
         .unwrap();
     }
     html.push_str(r#"</div></header><main id="main" class="wrap" tabindex="-1">"#);
+    if data.demo {
+        let info = match section {
+            Page::Devices => {
+                "Try the wall switch or toggle the closet light. Changes last until you stop the demo."
+            }
+            Page::Rules => {
+                "Try a single press on a sample switch to run its rules. Sensor readings are examples."
+            }
+            _ => "Only sample devices respond. Changes stay in this demo.",
+        };
+        write!(html, r#"<aside class="demo-banner" role="status">{}<div><strong>Demo mode</strong> <span>Simulated devices</span><p>{info}</p></div></aside>"#,icon("gateway")).unwrap();
+    }
     if data.preview {
         html.push_str(r#"<p class="notice"><strong>Preview mode.</strong> Controls and edits are disabled. Rules will not switch devices on or off.</p>"#);
     }
@@ -630,6 +725,7 @@ pub(super) fn render(
                 html.push_str("<p>Device unavailable.</p>");
             }
         }
+        Page::Pair | Page::Progress if data.demo => html.push_str(r#"<p class="notice">Pairing requires a real gateway. <a href="/setup">Exit demo and set up USB</a></p>"#),
         Page::Pair | Page::Progress => details::pair(&mut html, data, section, csrf),
         Page::Rules => links::editor(&mut html, data, csrf),
         Page::Settings => preferences::render(&mut html, data, csrf, notice),

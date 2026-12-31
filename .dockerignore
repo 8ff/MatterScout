@@ -3,6 +3,7 @@
 !Containerfile
 !Cargo.toml
 !Cargo.lock
+!get.sh
 !LICENSE
 !THIRD_PARTY.md
 !docs/ubuntu-sources.md

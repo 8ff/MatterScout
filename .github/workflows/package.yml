@@ -58,6 +58,7 @@ jobs:
           skopeo copy "oci-archive:$archive" docker-daemon:localhost/matterscout:test
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' localhost/matterscout:test)" = "linux/$ARCH"
           docker run --rm --network none --cap-drop ALL localhost/matterscout:test check
+          python3 -I tests/webui.py docker localhost/matterscout:test
 
       - name: Save this platform's verified files
         id: upload

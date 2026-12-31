@@ -42,6 +42,10 @@ inside the container only. **In native mode, the same port is also available
 on host loopback.** The router API has no dashboard login and can return the
 Thread network key. Keep this port private.
 
+## Setup and sample devices
+
+With no gateway mounts, the [image](../Containerfile) starts the setup dashboard. The [sample server](../src/native/web/demo.rs) uses the same page renderers and a separate, in-memory inventory. Its routes cannot invoke the live controller, sign in a browser or connect an agent. The managed launcher explicitly requests `container-start` after preparing devices and state. When a configured gateway starts without its radio, the launcher serves a waiting page without mounting the private state, devices or proxy. It releases the port before resuming the gateway.
+
 ## Where requests enter
 
 - The [web server](../src/native/web.rs) delivers the [dashboard](dashboard.md)

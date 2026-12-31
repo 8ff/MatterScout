@@ -2,12 +2,13 @@
 //! namespace address only on the host's IPv4 loopback interface.
 mod access;
 mod agent;
+pub(crate) mod demo;
 mod photo;
 
 use std::{
     cell::{Cell, RefCell},
     io::ErrorKind,
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     time::{Duration, Instant},
 };
 
@@ -31,6 +32,7 @@ const MAX_HEAD: usize = 8192;
 const MAX_FORM: usize = 4096;
 // Percent-encoding UTF-8 labels and messages can triple their byte length.
 const MAX_RULE_FORM: usize = 16 * 1024;
+const MAX_DEVICE_FORM: usize = 32 * 1024;
 const IO_LIMIT: Duration = Duration::from_secs(4);
 pub(super) const MESH_LIVE_SECS: u64 = 60;
 
@@ -166,22 +168,25 @@ pub(super) async fn serve(
         busy: Cell::new(false),
     };
     // No detached tasks, unbounded streams or keep-alive connections.
-    let pair = || or(server.worker(&listener), server.worker(&listener));
-    or(server.mesh.process(capture), or(pair(), pair())).await
+    or(
+        server.mesh.process(capture),
+        serve_ui(&listener, async |stream| server.handle(stream).await),
+    )
+    .await
 }
 
 fn random_hex() -> String {
     format!("{:032x}", rand::random::<u128>())
 }
 
-struct Server<V, P, M> {
+struct Server<V, P, M, G = access::Gate> {
     manage: M,
     mesh: MeshCache,
     reading: Cell<bool>,
     uploading: Cell<bool>,
     view: V,
     power: P,
-    gate: access::Gate,
+    gate: G,
     token: String,
     busy: Cell<bool>,
 }
@@ -204,36 +209,86 @@ async fn deadline<T>(duration: Duration, task: impl Future<Output = T>) -> Optio
     .await
 }
 
+async fn serve_ui(
+    listener: &Async<TcpListener>,
+    handle: impl AsyncFn(&mut Async<TcpStream>) -> String,
+) -> Result<()> {
+    let pair = || or(worker(listener, &handle), worker(listener, &handle));
+    or(pair(), pair()).await
+}
+
+async fn worker(
+    listener: &Async<TcpListener>,
+    handle: &impl AsyncFn(&mut Async<TcpStream>) -> String,
+) -> Result<()> {
+    loop {
+        let mut stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionAborted
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::Interrupted
+                ) =>
+            {
+                yield_now().await;
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let response = Zeroizing::new(handle(&mut stream).await);
+        // Never retry a command or stop serving if a browser disconnects.
+        let _ = deadline(IO_LIMIT, stream.write_all(response.as_bytes())).await;
+        yield_now().await;
+    }
+}
+
 impl<V, P, M> Server<V, P, M>
 where
     M: AsyncFn(Action) -> Outcome,
     V: Fn() -> Snapshot,
     P: AsyncFn(u64, u16, bool) -> Result<()>,
 {
-    async fn worker(&self, listener: &Async<TcpListener>) -> Result<()> {
-        loop {
-            let mut stream = match listener.accept().await {
-                Ok((stream, _)) => stream,
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        ErrorKind::ConnectionAborted
-                            | ErrorKind::ConnectionReset
-                            | ErrorKind::Interrupted
-                    ) =>
+    async fn handle(&self, reader: &mut (impl AsyncRead + Unpin)) -> String {
+        let mut theme = Theme::default();
+        let incoming = deadline(
+            IO_LIMIT,
+            read_themed(reader, &self.gate, &self.token, &mut theme),
+        )
+        .await;
+        let response =
+            |status, extra: &str, html: &str| themed_response(status, extra, html, theme);
+        let (request, access) = match incoming {
+            Some(Ok(Incoming::Ui(request, view))) => (request, view),
+            Some(Ok(Incoming::Reply(reply))) => return reply,
+            Some(Ok(Incoming::Claim(hash))) => {
+                return agent::claim(self.gate.store.clone(), hash).await;
+            }
+            Some(Ok(Incoming::Mcp(post))) => return super::mcp::http(*post).await,
+            Some(Ok(Incoming::Change(change))) => {
+                if matches!(
+                    change,
+                    access::Change::Create { .. } | access::Change::Revoke { .. }
+                ) && (self.view)().preview
                 {
-                    yield_now().await;
-                    continue;
+                    return response(FORBIDDEN, "", "");
                 }
-                Err(e) => return Err(e.into()),
-            };
-            let response = Zeroizing::new(self.handle(&mut stream).await);
-            // Never retry a command or stop serving if a browser disconnects.
-            let _ = deadline(IO_LIMIT, stream.write_all(response.as_bytes())).await;
-            yield_now().await;
-        }
+                return self.gate.apply(change, theme).await;
+            }
+            Some(Err(status)) => return response(status, "", ""),
+            None => return response("408 Request Timeout", "", ""),
+        };
+        self.ui(reader, request, access, theme).await
     }
+}
 
+impl<V, P, M, G> Server<V, P, M, G>
+where
+    M: AsyncFn(Action) -> Outcome,
+    V: Fn() -> Snapshot,
+    P: AsyncFn(u64, u16, bool) -> Result<()>,
+{
     async fn pair_photo(
         &self,
         reader: &mut (impl AsyncRead + Unpin),
@@ -272,35 +327,15 @@ where
         }
     }
 
-    async fn handle(&self, reader: &mut (impl AsyncRead + Unpin)) -> String {
-        let mut theme = Theme::default();
-        let incoming = deadline(
-            IO_LIMIT,
-            read_themed(reader, &self.gate, &self.token, &mut theme),
-        )
-        .await;
+    async fn ui(
+        &self,
+        reader: &mut (impl AsyncRead + Unpin),
+        request: Request,
+        access: super::auth::View,
+        theme: Theme,
+    ) -> String {
         let response =
             |status, extra: &str, html: &str| themed_response(status, extra, html, theme);
-        let (request, access) = match incoming {
-            Some(Ok(Incoming::Ui(request, view))) => (request, view),
-            Some(Ok(Incoming::Reply(reply))) => return reply,
-            Some(Ok(Incoming::Claim(hash))) => {
-                return agent::claim(self.gate.store.clone(), hash).await;
-            }
-            Some(Ok(Incoming::Mcp(post))) => return super::mcp::http(*post).await,
-            Some(Ok(Incoming::Change(change))) => {
-                if matches!(
-                    change,
-                    access::Change::Create { .. } | access::Change::Revoke { .. }
-                ) && (self.view)().preview
-                {
-                    return response(FORBIDDEN, "", "");
-                }
-                return self.gate.apply(change, theme).await;
-            }
-            Some(Err(status)) => return response(status, "", ""),
-            None => return response("408 Request Timeout", "", ""),
-        };
         let snapshot = || Snapshot {
             theme,
             access: access.clone(),
@@ -320,7 +355,7 @@ where
                     return response("404 Not Found", "", "");
                 }
                 let survey = if matches!(section, Page::Mesh | Page::LiveMesh) {
-                    if !refresh_paused {
+                    if !refresh_paused && !snapshot.demo {
                         let nodes = snapshot
                             .cards
                             .iter()
@@ -341,7 +376,7 @@ where
                 let mesh_loading = survey.as_deref().is_some_and(|s| s.loading);
                 let dynamic_refresh;
                 let refresh = match section {
-                    _ if refresh_paused => "",
+                    _ if refresh_paused || (snapshot.demo && section == Page::LiveMesh) => "",
                     Page::DeviceEvents(node) => {
                         dynamic_refresh = format!("Refresh: 3; url=/events/{node}\r\n");
                         &dynamic_refresh
@@ -705,16 +740,32 @@ async fn read_request(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Par
     }
 }
 
-async fn read_themed(
+// Both listeners enforce the same bounded HTTP/1.1 envelope and loopback Host.
+// Only the live listener accepts credentials and has access to a gateway.
+struct Head<'h, 'b> {
+    req: httparse::Request<'h, 'b>,
+    initial: &'b [u8],
+    end: usize,
+    used: usize,
+    len: usize,
+}
+
+// Reserve the largest form before reading cookies. Growing the body must
+// never free a copy of a request header before Zeroizing can clear it.
+fn request_buffer() -> Zeroizing<Vec<u8>> {
+    let mut buf = Vec::with_capacity(MAX_HEAD + MAX_DEVICE_FORM);
+    buf.resize(MAX_HEAD, 0);
+    Zeroizing::new(buf)
+}
+
+async fn read_head<'h, 'b>(
     reader: &mut (impl AsyncRead + Unpin),
-    gate: &access::Gate,
-    token: &str,
+    buf: &'b mut [u8],
+    headers: &'h mut [httparse::Header<'b>],
     theme: &mut Theme,
-) -> Parsed<Incoming> {
+) -> Parsed<Head<'h, 'b>> {
     // Limit the whole header even when the client sends only one byte at
     // a time. Search just the newly received bytes and the delimiter overlap.
-    let mut buf = Zeroizing::new(Vec::with_capacity(MAX_HEAD + MAX_FORM));
-    buf.resize(MAX_HEAD, 0u8);
     let mut used: usize = 0;
     let end = loop {
         if used == MAX_HEAD {
@@ -730,8 +781,7 @@ async fn read_themed(
             break start + at + 4;
         }
     };
-    let mut headers = [httparse::EMPTY_HEADER; 48];
-    let mut req = httparse::Request::new(&mut headers);
+    let mut req = httparse::Request::new(headers);
     if req.parse(&buf[..end]) != Ok(httparse::Status::Complete(end)) || req.version != Some(1) {
         return Err(BAD);
     }
@@ -759,6 +809,43 @@ async fn read_themed(
     if origin.is_some_and(|s| s != expected) {
         return Err(FORBIDDEN);
     }
+    Ok(Head {
+        initial: &buf[end..used],
+        req,
+        end,
+        used,
+        len,
+    })
+}
+
+// read_head has already checked any supplied Origin against the exact host.
+// Browser form submissions also require that header to be present.
+fn browser_post(headers: &[httparse::Header<'_>]) -> Parsed<()> {
+    if unique(headers, "Origin")?.is_none()
+        || unique(headers, "Sec-Fetch-Site")?.is_some_and(|s| s != "same-origin")
+    {
+        return Err(FORBIDDEN);
+    }
+    Ok(())
+}
+
+async fn read_themed(
+    reader: &mut (impl AsyncRead + Unpin),
+    gate: &access::Gate,
+    token: &str,
+    theme: &mut Theme,
+) -> Parsed<Incoming> {
+    let mut buf = request_buffer();
+    let mut headers = [httparse::EMPTY_HEADER; 48];
+    let Head {
+        initial,
+        req,
+        end,
+        used,
+        len,
+    } = read_head(reader, &mut buf, &mut headers, theme).await?;
+    let header = |key| unique(req.headers, key);
+    let cookies = header("Cookie")?;
     if matches!(req.path, Some("/agent" | "/agent/claim")) {
         if len != 0 || used != end {
             return Err(BAD);
@@ -770,7 +857,7 @@ async fn read_themed(
         };
     }
     if req.path == Some("/mcp") {
-        return agent::read(gate, reader, &req, len, &buf[end..used]).await;
+        return agent::read(gate, reader, &req, len, initial).await;
     }
     let path = match (req.method, req.path) {
         (Some("GET"), Some(path)) if len == 0 && used == end => {
@@ -802,9 +889,7 @@ async fn read_themed(
         ) => path.to_owned(),
         _ => return Err(BAD),
     };
-    if origin.is_none() || header("Sec-Fetch-Site")?.is_some_and(|s| s != "same-origin") {
-        return Err(FORBIDDEN);
-    }
+    browser_post(req.headers)?;
     let expired = || {
         Incoming::Reply(gate.sign_in(
             *theme,
@@ -816,12 +901,12 @@ async fn read_themed(
         let Some(browser) = gate.browser(cookies).await? else {
             return Ok(expired());
         };
-        let upload = photo::Upload::new(header("Content-Type")?.ok_or(BAD)?, len, &buf[end..used])?;
+        let upload = photo::Upload::new(header("Content-Type")?.ok_or(BAD)?, len, initial)?;
         return Ok(Incoming::Ui(Request::Upload(upload), browser.view));
     }
     let form_limit = match path.as_str() {
         "/rules/json" => MAX_RULE_FORM,
-        "/device" => 32 * 1024, // 64 button labels with percent-encoded UTF-8
+        "/device" => MAX_DEVICE_FORM, // 64 button labels with percent-encoded UTF-8
         _ => MAX_FORM,
     };
     if header("Content-Type")? != Some("application/x-www-form-urlencoded")

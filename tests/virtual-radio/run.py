@@ -185,8 +185,10 @@ def main():
         raise RuntimeError(message) from None
     config = image["Config"]
     command = (config.get("Entrypoint") or []) + (config.get("Cmd") or [])
-    require(command == ["/usr/local/bin/matterscout-entrypoint", "container-start"],
+    require(command == ["/usr/local/bin/matterscout-entrypoint", "start"],
             "Expected the packaged MatterScout image")
+    # Match the installed launcher, which explicitly requests the real gateway.
+    command[-1] = "container-start"
     log = OUTPUT / "build.log"
     print("Preparing virtual radios. See target/virtual-radio/build.log", flush=True)
     with log.open("wb") as output:

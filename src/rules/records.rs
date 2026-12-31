@@ -468,6 +468,34 @@ pub fn records(dir: &Path) -> Result<Vec<Record>> {
     Ok(Store::read(dir)?.records)
 }
 
+/// Apply the same validation and version checks in a disposable dashboard.
+/// Never open a rules file or commit a failed or previewed change.
+pub(crate) fn demo_change(
+    records: &mut Vec<Record>,
+    generation: &mut u64,
+    change: Change,
+    check_only: bool,
+    check: impl FnOnce(&Record) -> Result<()>,
+) -> Result<()> {
+    let mut next = Store {
+        schema: SCHEMA,
+        generation: *generation,
+        records: records.clone(),
+    };
+    let affected = next.apply(change, Origin::Dashboard)?;
+    ensure!(
+        next.records.len() <= 32,
+        "The demo supports up to 32 rules."
+    );
+    next.validate()?;
+    check(&affected)?;
+    if !check_only {
+        *generation = next.generation;
+        *records = next.records;
+    }
+    Ok(())
+}
+
 pub fn change_at(
     dir: &Path,
     change: Change,

@@ -366,6 +366,20 @@ pub(super) fn reference(html: &mut String, data: &Snapshot) {
 }
 
 fn catalog(html: &mut String, data: &Snapshot, directory: &Directory) {
+    if data.demo {
+        html.push_str(r#"<details class="rule-reference"><summary>Devices and examples</summary>
+<div class="rule-guide"><p>The wall switch already controls the closet light. To try a new rule, copy this example into <strong>New rule</strong>, then check and save it. On <a href="/">Devices</a>, turn the light off and choose <strong>Press 1</strong> on <strong>BILRESA dual button</strong>.</p>
+<div class="rule-examples"><pre tabindex="0" dir="ltr"><code>{
+  "when": {
+    "device": "BILRESA dual button",
+    "button": "Button 1",
+    "event": "single_press"
+  },
+  "then": { "turn_on": "Closet light" }
+}</code></pre></div>
+<p>Single presses switch the sample light. Motion readings and the mesh are static examples. Notifications require a configured gateway.</p></div></details>"#);
+        return;
+    }
     html.push_str(r#"<details class="rule-reference"><summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 18V3H7a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h13M4 18a3 3 0 0 1 3-3h13M9 7h6m-6 4h4"/></svg>Devices and examples</summary>
 <div class="rule-guide"><p>Open a device to copy an event into <code>when</code> or an action into <code>then</code>. Saved rules follow device renames.</p>
 <ul class="rule-devices">"#);

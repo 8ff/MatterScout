@@ -1,10 +1,10 @@
-//! A synthetic household for browser layout checks. This test can export HTML
-//! without opening the radio, reading user state or binding the dashboard port.
+//! Synthetic devices shared by the interactive demo and the browser layout tests.
 use super::*;
 use crate::{
     native::mesh::{Child, Link, Neighbor, Router},
     rules::{ButtonRule, Origin},
 };
+#[cfg(test)]
 use rs_matter::dm::devices::{DEV_TYPE_DIMMABLE_LIGHT, DEV_TYPE_ROOT_NODE};
 use std::time::{Duration, SystemTime};
 
@@ -218,8 +218,25 @@ fn survey() -> Survey {
     }
 }
 
+pub(in crate::native) fn demo_home() -> Snapshot {
+    let mut data = sample();
+    data.demo = true;
+    // Hide the test's historical countdown and healthy physical radio.
+    data.activity.checks = OffTimers::default();
+    data.health = Health::default();
+    data
+}
+
+pub(in crate::native) fn demo_map() -> Survey {
+    Survey {
+        captured: Some(SystemTime::now()),
+        ..survey()
+    }
+}
+
 /// Alternate surveys exercise split parentage, a changing parent, links
 /// between nonconsecutive routers, an isolated router and long child names.
+#[cfg(test)]
 fn mesh_samples(save: &impl Fn(&str, String)) {
     let mut data = sample();
     let mut map = survey();
@@ -353,6 +370,35 @@ fn dashboard_samples() {
         }
     };
     mesh_samples(&save);
+    use crate::stack::Setup;
+    for (name, issue) in [
+        ("waiting-usb", Setup::Missing),
+        ("waiting-access", Setup::Access),
+        ("waiting-multiple", Setup::Multiple),
+        ("waiting-tun", Setup::Tunnel),
+        ("recovery", Setup::Recovery),
+    ] {
+        save(name, waiting(Theme::default(), issue));
+    }
+    save("setup-ready", setup(Theme::default(), Setup::Detected));
+    save(
+        "setup-usb",
+        setup(Theme::default(), crate::stack::Setup::Missing),
+    );
+    let demo = demo_home();
+    save(
+        "demo-mesh",
+        render(Page::Mesh, &demo, "demo", None, Some(&demo_map())),
+    );
+    for (name, section) in [
+        ("demo", Page::Devices),
+        ("demo-setup", Page::Pair),
+        ("demo-settings", Page::Settings),
+        ("demo-device", Page::Device(4)),
+        ("demo-rules", Page::Rules),
+    ] {
+        save(name, render(section, &demo, "demo", None, None));
+    }
     save("sign-in", login(data.theme, "demo", "/settings", None));
     save(
         "sign-in-retry",

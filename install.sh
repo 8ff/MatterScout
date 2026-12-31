@@ -11,12 +11,12 @@ usage() {
     cat <<'USAGE'
 Install MatterScout as your regular Linux user (x86-64 or ARM64).
 
-  No options   Install, enable and start your local gateway
-  --check      Test the container on simulated devices without installing
+  No options   Set up a new gateway or start an installed gateway
   --no-start   Install the image, launcher and unit without enabling or starting
   --help       Show this help
 
 Use a base SLZB-07 with OpenThread RCP firmware and a powered hci0 adapter.
+With no stick on a fresh host, open the setup dashboard until Ctrl+C.
 The installer preserves your saved gateway and never flashes a radio.
 USAGE
 }
@@ -59,11 +59,38 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 local_podman() { podman --remote=false "$@"; }
 user_service() { systemctl --user "$@"; }
+exists() { [[ -e $1 || -L $1 ]]; }
+
+# A first visit with no radio must not provision a gateway. Do not enter
+# this path on update, staging, migration or a partial/failed installation.
+if [[ $mode == install ]] && ! "$update" && ! exists "$base" &&
+    ! exists "$launcher" && ! exists "$unit"; then
+    shopt -s nullglob
+    radios=(/dev/serial/by-id/usb-SMLIGHT_SMLIGHT_SLZB-07_*)
+    shopt -u nullglob
+    if (( ${#radios[@]} == 0 )); then
+        say 'No USB stick detected. No gateway service will be installed.'
+        say 'Open http://127.0.0.1:5580/ when ready. Press Ctrl+C and rerun setup with the stick connected.'
+        # The unpacked release can serve setup without any host packages.
+        # Start in an empty directory, never alongside a native installation.
+        native=$PWD/payload/usr/local/libexec/matter-gw
+        if [[ ! -e Cargo.toml && -f $native && -x $native ]] &&
+            "$native" --version >/dev/null 2>&1; then
+            (cd "$tmp" && exec "$native")
+            exit 0
+        fi
+        # A source build or a noexec temporary directory needs Podman.
+        mode=setup
+    fi
+fi
 
 # Ask only for missing host tools. Never run Podman or the installer as root.
 commands=(podman crun newuidmap newgidmap)
 packages=(podman crun uidmap uidmap)
-if [[ $mode != --check ]]; then
+if [[ $mode == setup ]]; then
+    commands+=(slirp4netns)
+    packages+=(slirp4netns)
+elif [[ $mode != --check ]]; then
     commands+=(slirp4netns xdg-dbus-proxy python3 flock busctl systemctl bluetoothctl setfacl cmp)
     packages+=(slirp4netns xdg-dbus-proxy python3 util-linux systemd systemd bluez acl diffutils)
 fi
@@ -84,7 +111,7 @@ if (( ${#missing[@]} )); then
     sudo apt-get update
     sudo apt-get install -y --no-install-recommends "${missing[@]}"
 fi
-if [[ $mode != --check ]]; then
+if [[ $mode != --check && $mode != setup ]]; then
     (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )) ||
         fail 'The launcher needs Bash 5.1 or later.'
     python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' ||
@@ -96,7 +123,6 @@ engine=$(local_podman info --format '{{.Host.Security.Rootless}} {{.Host.OCIRunt
 
 # A check may run next to an existing home gateway. Only an actual installation
 # inspects unit files. Never reuse someone else's launcher or user service.
-exists() { [[ -e $1 || -L $1 ]]; }
 receipt_data() {
     # Older installations have a three-file receipt. A missing helper on a
     # newer installation still fails comparison against its four-file receipt.
@@ -126,7 +152,7 @@ verify_installation() {
             fail 'Installation changed while downloading. Run matterscout update again.'
     fi
 }
-if [[ $mode != --check ]]; then verify_installation; fi
+if [[ $mode != --check && $mode != setup ]]; then verify_installation; fi
 
 update_mode() {
     local status
@@ -225,14 +251,20 @@ image=${image#sha256:}
 if [[ ! $image =~ ^[0-9a-f]{64}$ ]] || ! local_podman image exists "$image"; then
     fail 'Cannot find the expected local image.'
 fi
+if [[ $mode == setup ]]; then
+    local_podman run --rm --pull=never --read-only --http-proxy=false \
+        --cap-drop=all --security-opt=no-new-privileges --network=slirp4netns \
+        --publish 127.0.0.1:5580:5580 "$image"
+    exit 0
+fi
 if "$update"; then
     label=$(local_podman image inspect --format '{{ index .Labels "org.opencontainers.image.version" }}' "$image")
     [[ $label == "$expected_version" && $image != "$previous_image" ]] ||
         fail 'Downloaded image does not match the expected release.'
 fi
-say 'Checking the controller on an isolated simulated accessory.'
+say 'Verifying the gateway image.'
 local_podman run --rm --pull=never --network=none --http-proxy=false \
-    --cap-drop=all --security-opt=no-new-privileges "$image" check
+    --cap-drop=all --security-opt=no-new-privileges "$image" check >/dev/null
 if [[ $mode == --check ]]; then
     say 'Check passed. No host service or device data was installed.'
     exit 0

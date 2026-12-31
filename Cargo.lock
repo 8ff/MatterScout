@@ -1819,11 +1819,12 @@ dependencies = [
 
 [[package]]
 name = "matter-gw"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "async-channel",
  "async-io",
+ "async-signal",
  "blocking",
  "bytes",
  "clap",
