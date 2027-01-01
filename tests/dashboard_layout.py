@@ -223,6 +223,27 @@ def check_compact_layout(browser, samples):
     page.close()
 
 
+def check_palettes(browser, samples):
+    """System light/dark mode alone doesn't change the selected dashboard theme."""
+    page = browser.new_page(java_script_enabled=False, offline=True, reduced_motion="reduce",
+                            viewport={"width": 768, "height": 1024})
+    page.set_content(samples["settings"])
+    themes = page.locator("button.swatch").evaluate_all("buttons => buttons.map(b => b.value)")
+    assert len(set(themes)) == 5
+    for name, html in samples.items():
+        page.set_content(html)
+        page.evaluate("() => { for (const el of document.querySelectorAll('details')) el.open = true }")
+        for theme in themes:
+            page.evaluate("""theme => {
+                document.documentElement.dataset.theme = theme;
+                document.querySelector('meta[name="color-scheme"]').content =
+                    theme === 'solarized' ? 'light' : 'dark';
+            }""", theme)
+            issues = page.evaluate(MEASURE)
+            assert not issues, (name, theme, issues[:5])
+    page.close()
+
+
 def check_support_download(browser, samples):
     """A support download must work locally under the dashboard CSP."""
     page = browser.new_page(java_script_enabled=False, offline=True, accept_downloads=True)
@@ -287,7 +308,7 @@ def main():
             "install-sign-in", "install-choose", "install-import", "install-review", "install-finish",
             "gateway-health", "gateway-nearby", "gateway-stop", "gateway-update", "automatic-on", "automatic-off",
             "choose-action", "review-rule",
-            "demo", "demo-mesh", "demo-rules", "demo-device", "demo-settings"} <= samples.keys():
+            "demo", "demo-setup", "demo-mesh", "demo-rules", "demo-device", "demo-settings"} <= samples.keys():
         parser.error("Generate the sample pages first. See TESTING.md.")
     if args.screenshots:
         args.screenshots.mkdir(parents=True, exist_ok=True)
@@ -297,6 +318,7 @@ def main():
         browser = getattr(pw, args.browser).launch(executable_path=args.chromium)
         check_support_download(browser, samples)
         check_compact_layout(browser, samples)
+        check_palettes(browser, samples)
         for theme in ("light", "dark"):
             page = browser.new_page(java_script_enabled=False, color_scheme=theme,
                                     reduced_motion="reduce", offline=True)

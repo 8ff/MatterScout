@@ -74,6 +74,7 @@ article:target{border-color:var(--accent)}
 .hint{margin-top:.8rem}
 .notice{border-radius:.6rem;background:var(--warn-tint);color:var(--warn);padding:.9rem 1.1rem;margin:0 0 1rem;line-height:1.55;font-size:1rem}
 .notice.confirmed{background:var(--ok-tint);color:var(--ok)}
+.notice a:not(.primary){color:inherit;text-decoration:underline}
 .problem{max-width:32rem;margin:clamp(1rem,9vh,6rem) auto;padding:clamp(1.4rem,3vw,2.1rem)}
 .problem .primary{margin-top:1.25rem}
 .notice strong{letter-spacing:normal}

@@ -183,7 +183,7 @@ target/layout-check/bin/python -m playwright install --only-shell chromium
 target/layout-check/bin/python tests/dashboard_layout.py
 ```
 
-Look for `0 failed`. With JavaScript disabled, the test checks 25 widths in light and dark system modes. It flags clipping, overlapping controls, broken mesh links, text below 14 pixels and contrast below 7:1 on solid backgrounds. It checks the rule editor after each click, exercises navigation at 256 CSS pixels and compares support report downloads with their previews.
+Look for `0 failed`. With JavaScript disabled, the test checks 25 widths in light and dark system modes. It also checks every sample with panels expanded in all five dashboard themes. It flags clipping, overlapping controls, broken mesh links, text below 14 pixels and contrast below 7:1 on solid backgrounds. It checks the rule editor after each click, exercises navigation at 256 CSS pixels and compares support report downloads with their previews.
 
 - To use an installed Chromium, skip the browser download and append `--chromium /path/to/chromium` to the test command.
 - To save phone and desktop previews, append `--widths 390 1440 --screenshots target/screenshots`.
