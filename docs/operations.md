@@ -72,7 +72,23 @@ Check the version and device subscriptions after startup. Reconnect persistent [
 
 ## Remote dashboard and MCP
 
-If the installer is running over SSH, leave that session open. In a separate terminal on the computer with your browser, replace `operator@gateway.example` with your gateway’s SSH login and run this command.
+**After setup**, open `http://<gateway-ip>:5580/` from a phone or computer on your network. Replace `<gateway-ip>` with the gateway’s IPv4 address, then [sign in](dashboard.md#sign-in). Use a trusted network. HTTP sends codes and session cookies without encryption. Never forward port 5580 to the internet.
+
+In **Settings → Gateway → Dashboard access**, choose **All interfaces** or **Local only**, enter the HTTP port and select **Save dashboard access**. The managed gateway restarts. Reopen it at the new address.
+
+- **All interfaces** on port **5580** is the default, including upgrades. **Local only** limits access to the gateway and SSH tunnels.
+- **Custom port** — Use an available port from 1024 to 65535 except 8081. For example, port 9000 gives you `http://<gateway-ip>:9000/`. The local address `http://127.0.0.1:5580/` stays available for recovery and HTTP MCP.
+- **Port 80** — Open `http://<gateway-ip>/` without a port number. On a managed Debian gateway, run the following once in an interactive gateway terminal. If needed, the launcher uses sudo to install `authbind` and grant this account access to port 80. The gateway still runs as your regular user.
+
+```sh
+~/.local/bin/matterscout listen all 80
+```
+
+Backups preserve the address setting and port. Host permissions stay on the original computer. After a move, repeat the port 80 command on the new host if necessary.
+
+To restore the defaults on a running managed gateway, run `~/.local/bin/matterscout listen all 5580`. To restrict access, use `~/.local/bin/matterscout listen local 5580`. For native installations, use `matter-gw listen all 5580` or `matter-gw listen local 5580` and restart the native service. Native ports must be available to your regular user. If running manually, stop the controller and run `matter-gw down` before restarting.
+
+**Use an SSH tunnel** for first-time setup, browser imports, the demo, local-only access or HTTP MCP. Leave the installer running. In a separate terminal on the computer with your browser, replace `operator@gateway.example` with your gateway’s SSH login.
 
 ```bash
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:5580:127.0.0.1:5580 operator@gateway.example
@@ -80,7 +96,7 @@ ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:5580:127.0.0.1:5580 operator@gat
 
 Keep the tunnel open. For the sample home, [open the demo](http://127.0.0.1:5580/demo). For a real gateway, visit [http://127.0.0.1:5580/](http://127.0.0.1:5580/). [Finish first-time setup](installation.md#finish-setup-in-your-browser) or [request a sign-in code](dashboard.md#sign-in) for a running gateway. The same tunnel carries [MCP](agents.md) at `http://127.0.0.1:5580/mcp` with separate credentials.
 
-Keep the service on loopback. In native mode, never forward port 8081. Its unauthenticated router API exposes Thread credentials.
+In native mode, never forward port 8081. Its unauthenticated router API exposes Thread credentials.
 
 ## Back up the gateway
 
@@ -94,7 +110,7 @@ The gateway can stay online. MatterScout checks the saved Thread network against
 | Devices and rules | Names, rooms, button labels, rule bindings, paused rules and countdown records |
 | Notifications | Channels, filters, webhooks and the contents of `state/scripts/`, including executable handlers |
 | Updates | Automatic update preference and last scheduled check on managed gateways |
-| Access | Browser sessions, agent grants, outstanding codes and invitations with their original expiration limits |
+| Access | Dashboard listening mode and port, browser sessions, agent grants, outstanding codes and invitations with their original expiration limits |
 
 Timers follow the usual [restart checks](rules.md). A pending pairing may still need attention. Live connections, the in-memory event feed and queued deliveries end when the gateway stops. Install host dependencies separately. Browser cookies and agent keys stay on their clients. A new sign-in code from the installer replaces any outstanding browser code.
 

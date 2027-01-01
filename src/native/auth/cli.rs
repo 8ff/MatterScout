@@ -54,10 +54,18 @@ impl Command {
         let mut output = io::stdout().lock();
         match self {
             Self::Login => {
+                let config = crate::listen::Config::read(std::path::Path::new("state"))?;
                 let code = store.challenge()?;
+                if config.mode == crate::listen::Mode::All {
+                    writeln!(
+                        output,
+                        "On a trusted network, open http://<gateway-ip>{}/ using the gateway’s IPv4 address.",
+                        config.suffix()
+                    )?;
+                }
                 writeln!(
                     output,
-                    "Open http://127.0.0.1:5580/ and enter this one-time code"
+                    "On the gateway, open http://127.0.0.1:5580/. Enter this one-time code"
                 )?;
                 writeln!(output, "\n    {}\n", code.as_str())?;
                 writeln!(

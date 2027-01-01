@@ -38,6 +38,7 @@ python3 -I tests/update.py
 - The [download test](tests/download.py) exercises the standalone installer with local releases for both architectures. Pass a compiled binary to test its built-in updater.
 - The [installer](tests/installer.sh) and [launcher](tests/launcher.sh) tests cover upgrades, local modifications, missing state, startup failures and recovery.
 - The [firmware tests](tests/flash.py) simulate USB selection, confirmation, image validation and verification after flashing. They never open a real serial port.
+- The dashboard tests check IP addresses, browser origins, custom ports, local agent access and restart handling. The virtual radio suite signs in on port 5580 and tests the HTTP port 80 address after a restart.
 - Automatic update tests cover opt-in, stale submissions, cancellations, retry intervals and rollback. The [updater test](tests/update.py) uses a temporary HTTPS server on loopback to check version selection, redirects, unavailable releases, certificate errors, incomplete downloads and checksum failures.
 
 Run `python3 tools/production_paa.py` to verify the bundled trust data offline. See the [trust guide](src/native/trust/README.md) for dependencies and the optional upstream comparison.

@@ -144,7 +144,16 @@ jobs:
           fi
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
           notes=(--generate-notes)
-          if [[ $tag == v0.1.5 ]]; then
+          if [[ $tag == v0.1.6 ]]; then
+            notes=()
+            cat > ../notes.md <<EOF
+          **Open the dashboard directly from a phone or computer on your network.** After setup, visit \`http://<gateway-ip>:5580/\` using your gateway’s IPv4 address. Sign-in is still required.
+
+          **The live dashboard now listens on all IPv4 interfaces by default, including after an upgrade.** HTTP is unencrypted. Use a trusted network and keep port 5580 off the internet. Choose **Settings → Gateway → Dashboard access** to restrict access or [change the port]($docs/docs/operations.md#remote-dashboard-and-mcp). Backups preserve both settings.
+
+          First-time setup, browser imports and HTTP MCP still use the local address or an [SSH tunnel]($docs/docs/operations.md#remote-dashboard-and-mcp).
+          EOF
+          elif [[ $tag == v0.1.5 ]]; then
             notes=()
             cat > ../notes.md <<EOF
           **Restore a gateway with a replacement SLZB-07.** Your original USB stick can stay behind, even if it has failed.

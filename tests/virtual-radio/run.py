@@ -86,20 +86,22 @@ def wait_for(cid, what, probe, seconds=90):
     raise RuntimeError(f"Timed out waiting for {what}")
 
 
-def dashboard(cid, *, form=None, cookie=None, path="/"):
+def dashboard(cid, *, form=None, cookie=None, path="/", port=5580):
     # Connect from inside the private network with the production Host header.
-    headers = ["Host: 127.0.0.1:5580", "Connection: close"]
+    host = "10.0.2.100" + ("" if port == 80 else f":{port}")
+    target = 5580 if port == 5580 else 5581
+    headers = ["Host: " + host, "Connection: close"]
     body = b""
     if form:
         body = urlencode(form).encode()
-        headers.extend(["Origin: http://127.0.0.1:5580",
+        headers.extend(["Origin: http://" + host,
                         "Content-Type: application/x-www-form-urlencoded",
                         f"Content-Length: {len(body)}"])
     if cookie:
         headers.append(f"Cookie: {cookie}")
     route = ("POST " if form else "GET ") + path
     message = "\r\n".join([f"{route} HTTP/1.1", *headers, "", ""]).encode() + body
-    raw = podman("exec", "-i", cid, "bash", "-ec", "exec 3<>/dev/tcp/10.0.2.100/5580; cat >&3; cat <&3",
+    raw = podman("exec", "-i", cid, "bash", "-ec", f"exec 3<>/dev/tcp/10.0.2.100/{target}; cat >&3; cat <&3",
                  data=message)
     result = io.BytesIO(raw)
     status = result.readline().split()
@@ -107,8 +109,8 @@ def dashboard(cid, *, form=None, cookie=None, path="/"):
     return int(status[1]), parse_headers(result), result.read()
 
 
-def sign_in(cid):
-    status, headers, page = wait_for(cid, "dashboard", lambda: dashboard(cid), 130)
+def sign_in(cid, port=5580):
+    status, headers, page = wait_for(cid, "dashboard", lambda: dashboard(cid, port=port), 130)
     csrf = re.search(rb'name="csrf" value="([0-9a-f]{32})"', page)
     require(status == 200 and headers.get("Cache-Control") == "no-store" and csrf
             and b'id="login-code"' in page, "Expected the sign-in form")
@@ -116,7 +118,7 @@ def sign_in(cid):
     code = re.search(rb"(?m)^    ([A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4})$", prompt)
     require(code, "Missing single-use sign-in code")
     fields = {"csrf": csrf[1], "code": code[1], "next": "/"}
-    status, headers, _ = dashboard(cid, form=fields, path="/login")
+    status, headers, _ = dashboard(cid, form=fields, path="/login", port=port)
     cookie = headers.get("Set-Cookie", "")
     require(status == 303 and headers.get("Location") == "/" and "HttpOnly" in cookie
             and "SameSite=Strict" in cookie, "Dashboard sign-in failed")
@@ -162,6 +164,25 @@ def automatic_updates(cid, cookie, enable):
     require(status == 200 and label not in page, "Update switch did not change")
 
 
+def dashboard_access(cid, cookie):
+    for route in ("/agent", "/agent/claim", "/mcp"):
+        require(dashboard(cid, path=route)[0] == 403, "Agent endpoint visible to a LAN peer")
+    path = "/gateway/listen"
+    for mode in (b"local", b"all"):
+        status, _, page = dashboard(cid, cookie=cookie, path="/settings")
+        form = re.search(rb'<form [^>]*action="/gateway/listen">(.*?)</form>', page, re.S)
+        require(status == 200 and form, "Missing dashboard access control")
+        fields = dict(re.findall(rb'name="([a-z]+)"[^>]*value="([^"]+)"', form[1]))
+        current = re.search(rb'name="listen" value="(local|all)" checked>', form[1])
+        require(current and current[1] != mode and fields[b"port"] == b"5580",
+                "Unexpected dashboard access setting")
+        fields[b"listen"] = mode
+        require(dashboard(cid, path=path, form=fields)[0] == 401, "Sign-in must be required")
+        status, _, result = dashboard(cid, cookie=cookie, path=path, form=fields)
+        require(status == 200 and b"Restart required" in result, "Expected manual restart with inert control")
+        require(dashboard(cid, cookie=cookie, path=path, form=fields)[0] == 422, "Stale access change")
+
+
 def save_backup(cid, cookie):
     status, _, page = dashboard(cid, cookie=cookie, path="/settings")
     token = re.search(rb'name="csrf" value="([0-9a-f]{32})"', page)
@@ -177,13 +198,13 @@ def save_backup(cid, cookie):
     return archive, password
 
 
-def exercise(cid, state, cookie=None):
+def exercise(cid, state, cookie=None, port=5580):
     if cookie:
         status, _, page = wait_for(cid, "restored dashboard", lambda: dashboard(cid, cookie=cookie), 130)
         require(status == 200 and b'id="login-code"' not in page and b'Devices' in page,
                 "The original session was not restored")
     else:
-        cookie = sign_in(cid)
+        cookie = sign_in(cid, port)
     require(not os.path.lexists(state / ".starting"), "First-start marker was not cleared")
     require(not os.path.lexists(state / ".restore-radio"), "Restore was not confirmed")
     status = inside(cid, "bash", "-ec", f"exec {CLI} status 2>&1")
@@ -194,7 +215,7 @@ def exercise(cid, state, cookie=None):
     print("  Verified the simulated child and its SRP registration.", flush=True)
 
     def online():
-        code, _, page = dashboard(cid, cookie=cookie)
+        code, _, page = dashboard(cid, cookie=cookie, port=port)
         return code == 200 and b'class="device health online"' in page
 
     wait_for(cid, "a successful dashboard radio health check", online)
@@ -254,6 +275,7 @@ def main():
         with boot(image["Id"], command, state, control) as cid:
             before, cookie = exercise(cid, state)
             original = ot(cid, "eui64")
+            dashboard_access(cid, cookie)
             automatic_updates(cid, cookie, True)
             archive, password = save_backup(cid, cookie)
 
@@ -268,16 +290,21 @@ def main():
         print("Verifying the original session and network on a different Thread radio", flush=True)
         require((state / "updates.json").read_bytes() == (restored / "updates.json").read_bytes(),
                 "Automatic update settings changed during the move")
+        require((restored / "dashboard-listen").read_bytes() == b"all 5580\n",
+                "Dashboard access changed during the move")
         require((restored / ".restore-radio").is_file(), "Missing import receipt")
         with boot(image["Id"], command, restored, control, radio=3) as cid:
             after, _ = exercise(cid, restored, cookie)
             require(ot(cid, "eui64") != original, "Expected a replacement hardware ID")
             automatic_updates(cid, cookie, False)
+            inside(cid, CLI, "listen", "all", "80")
         require(before == after, "The migration changed the Thread dataset or identity")
 
         print("Restarting with the restored state", flush=True)
         with boot(image["Id"], command, restored, radio=3) as cid:
-            after, _ = exercise(cid, restored)
+            after, _ = exercise(cid, restored, port=80)
+            require(dashboard(cid)[0] == 403, "Remote peer reached the local fallback")
+            require(dashboard(cid, port=80, path="/mcp")[0] == 403, "Custom port reached MCP")
         require(before == after, "Thread dataset or controller identity changed on restart")
 
         print("Checking refusal to replace a missing installation", flush=True)

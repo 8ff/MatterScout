@@ -285,7 +285,18 @@ async fn read_visit(
         end,
         used,
         len,
-    } = read_head(reader, &mut buf, &mut headers, theme).await?;
+    } = read_head(
+        reader,
+        &mut buf,
+        &mut headers,
+        theme,
+        if preview.is_none() {
+            Scope::Status
+        } else {
+            Scope::Local
+        },
+    )
+    .await?;
     let path = req.path.ok_or(BAD)?;
     let get = req.method == Some("GET") && len == 0 && used == end;
     let page_at = || page(if path == "/login" { "/" } else { path });

@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import ssl
 import stat
@@ -211,7 +212,7 @@ def perform(task, image, *offer):
         if (base / "image-id").read_text().strip().removeprefix("sha256:") != image:
             raise UpdateError("The installation has changed. Check its status.")
 
-    if task == "stop" and not offer:
+    if task in ("stop", "apply-listen") and not offer:
         # Serialize with a manual upgrade. Otherwise an installer could restart
         # this controller after it has been stopped to move its identity.
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -224,6 +225,10 @@ def perform(task, image, *offer):
             except BlockingIOError:
                 raise UpdateError("Installation in progress. Check its status before moving.") from None
             verify_pin()
+            if task == "apply-listen":
+                # Always respect a concurrent manual stop or completed migration.
+                subprocess.run(["systemctl", "--user", "try-restart", UNIT], check=True, timeout=180)
+                return
             subprocess.run(["systemctl", "--user", "disable", UNIT], check=True, timeout=60)
             subprocess.run(["systemctl", "--user", "stop", UNIT], check=True, timeout=120)
     elif (task == "install" and len(offer) == 2) or (task == "automatic" and len(offer) == 4):
@@ -244,6 +249,68 @@ def perform(task, image, *offer):
         raise UpdateError("Unknown maintenance operation.")
 
 
+PROXY = "/usr/lib/systemd/systemd-socket-proxyd"
+ADDRESSES = {"all": "0.0.0.0", "local": "127.0.0.1"}
+
+
+def port_helper():
+    # Never request sudo from a browser or weaken host-wide port permissions.
+    if int(Path("/proc/sys/net/ipv4/ip_unprivileged_port_start").read_text()) <= 80:
+        return []
+    if not shutil.which("authbind"):
+        raise PermissionError()
+    return ["authbind"]
+
+
+def test_port(mode, port):
+    if mode not in ADDRESSES or (port != 80 and (not 1024 <= port <= 65535 or port == 8081)):
+        return "unavailable"
+    address = ADDRESSES[mode]
+    try:
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if port != 80:
+                probe.bind((address, port))
+                probe.listen()
+                return "available"
+            if not shutil.which("systemd-socket-activate") or not os.access(PROXY, os.X_OK):
+                return "unavailable"
+            probe.bind(("127.0.0.1", 5581))
+            probe.listen()
+            check = subprocess.run([*port_helper(), sys.executable, "-I", "-c",
+                                    "import socket,sys;s=socket.socket();s.bind((sys.argv[1],80));s.listen()",
+                                    address], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=5)
+            return "available" if check.returncode == 0 else "permission"
+    except PermissionError:
+        return "permission"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "unavailable"
+
+
+def serve_port_80(mode):
+    try:
+        helper = port_helper()
+        if not shutil.which("systemd-socket-activate") or not os.access(PROXY, os.X_OK):
+            raise PermissionError()
+    except (PermissionError, ValueError):
+        sys.exit("Port 80 needs host permission and systemd socket tools. Use http://127.0.0.1:5580/ locally.")
+    # Wait for the isolated browser-only handler before opening the public socket.
+    for _ in range(120):
+        with closing(http.client.HTTPConnection("127.0.0.1", 5581, timeout=2)) as conn:
+            try:
+                conn.request("GET", "/", headers={"Host": "127.0.0.1"})
+                with conn.getresponse() as response:
+                    if response.status == 200 and b'id="login-code"' in response.read(262144):
+                        command = [*helper, "systemd-socket-activate", "--listen=" + ADDRESSES[mode] + ":80",
+                                   PROXY, "127.0.0.1:5581"]
+                        os.execvp(command[0], command)
+            except (OSError, http.client.HTTPException):
+                pass
+        time.sleep(1)
+    sys.exit("Dashboard unavailable on port 80. Check the gateway service.")
+
+
 class Control:
     def __init__(self, current, image):
         self.current = version(current)
@@ -260,10 +327,12 @@ class Control:
                 return "current"
             self.offers[key] = (latest, installer[2], time.monotonic() + 600)
             return "available " + latest
-        if line == "stop":
-            return submit("stop", self.image)
+        if line in ("stop", "apply-listen"):
+            return submit(line, self.image)
         parts = line.split(" ")
         key = parts[0]
+        if key == "test-port" and len(parts) == 3 and re.fullmatch("[1-9][0-9]{1,4}", parts[2]):
+            return test_port(parts[1], int(parts[2]))
         offer = self.offers.get(key)
         if offer and len(parts) >= 2 and parts[1] == offer[0] and time.monotonic() < offer[2]:
             if key == "install" and len(parts) == 2:
@@ -310,7 +379,11 @@ class Control:
 
 def main():
     args = sys.argv[1:]
-    if args[:1] == ["--perform"] and len(args) in (3, 5, 7):
+    if len(args) == 3 and args[0] == "--test-port" and re.fullmatch("[1-9][0-9]{1,4}", args[2]):
+        sys.exit(0 if test_port(args[1], int(args[2])) == "available" else 1)
+    elif len(args) == 2 and args[0] == "--port-80" and args[1] in ADDRESSES:
+        serve_port_80(args[1])
+    elif args[:1] == ["--perform"] and len(args) in (3, 5, 7):
         perform(*args[1:])
     elif (len(args) == 4 and args[0] == "--control"
           and re.fullmatch("[0-9a-f]{64}", args[2])):

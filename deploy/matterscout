@@ -22,6 +22,7 @@ Usage: matterscout COMMAND [OPTIONS]
   ready         Exit successfully when the dashboard can accept a sign-in
   status        Check Thread and connected devices
   login         Request a dashboard sign-in code
+  listen [MODE [PORT]]  Show or set dashboard access (all or local) on restart
   invite        Create a one-time link for a trusted agent
   auth          Manage browser and agent access
   mcp           Serve local MCP over standard input and output
@@ -35,7 +36,7 @@ Usage: matterscout COMMAND [OPTIONS]
   registrations List Thread service registrations
   scan          Listen for nearby Matter Bluetooth advertisements
 
-Open http://127.0.0.1:5580/ after startup. Use COMMAND --help for gateway options.
+Open http://<gateway-ip>:5580/ or http://127.0.0.1:5580/ on the gateway.
 HELP
 }
 
@@ -88,6 +89,21 @@ HELP
         esac ;;
     login|invite) set -- auth "$@" ;;
     start|cleanup-stopped|ready|--version) (( $# == 1 )) || fail "Usage: matterscout $1" ;;
+    listen)
+        if [[ ${2-} == -h || ${2-} == --help ]]; then
+            printf '%s\n' 'Usage: matterscout listen [all|local [PORT]]' \
+                'Show the saved setting or change it and restart the managed gateway.' \
+                'Use port 80 or 1024–65535 except 8081. Port 80 may need a one-time sudo grant.'
+            exit 0
+        fi
+        (( $# == 1 || $# == 2 || $# == 3 )) || fail 'Usage: matterscout listen [all|local [PORT]]'
+        if (( $# > 1 )); then [[ $2 == all || $2 == local ]] || fail 'Choose all or local.'; fi
+        if (( $# > 2 )); then
+            if [[ ! $3 =~ ^[1-9][0-9]{1,4}$ ]] || (( $3 != 80 && ($3 < 1024 || $3 > 65535 || $3 == 8081) )); then
+                fail 'Use 80 or 1024–65535 except 8081.'
+            fi
+        fi
+        ;;
     status|auth|mcp|pair|nodes|read|refresh|watch|power|rule|registrations|scan) ;;
     *) usage >&2; exit 2 ;;
 esac
@@ -167,12 +183,22 @@ state=$base/state
 container_id() {
     local_podman container inspect "$1" | python3 -I -c '
 import json, os, re, sys
-state, runtime, image, want, instance = sys.argv[1:]
+state, runtime, image, want, instance, expected_host, expected_port = sys.argv[1:]
 try:
     info, = json.load(sys.stdin)
     cid = info["Id"]
     labels = info["Config"]["Labels"]
     launch = labels["io.matterscout.instance"]
+    host = {"all":"0.0.0.0", "local":"127.0.0.1"}[labels.get("io.matterscout.listen", "local")]
+    port = labels.get("io.matterscout.port", "5580")
+    if not (port == "80" or (re.fullmatch("[1-9][0-9]{3,4}",port)
+            and 1024 <= int(port) <= 65535 and port != "8081")):
+        sys.exit(1)
+    local = "127.0.0.1"
+    ports = {"5580/tcp": [{"HostIp": host if port == "5580" else local, "HostPort": "5580"}]}
+    if port != "5580":
+        ports["5581/tcp"] = [{"HostIp": local if port == "80" else host,
+                              "HostPort": "5581" if port == "80" else port}]
     binds = {m["Destination"]: (m["Source"], m["RW"])
              for m in info["Mounts"] if m["Type"] == "bind"}
     expected = {"/work/state": (state, True),
@@ -185,12 +211,11 @@ try:
           and info["Image"].removeprefix("sha256:") == image
           and labels["io.matterscout.managed"] == "1"
           and re.fullmatch(r"matterscout\.[a-zA-Z0-9]{8}", launch)
-          and (not instance or launch == instance)
+          and (not instance or (launch == instance and host == expected_host and port == expected_port))
           and info["State"]["Running"] is (want == "running")
           and not info["State"].get("Paused")
           and not info["State"].get("Restarting")
-          and info["HostConfig"]["PortBindings"] ==
-              {"5580/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5580"}]}
+          and info["HostConfig"]["PortBindings"] == ports
           and info["HostConfig"]["NetworkMode"].split(":")[0] == "slirp4netns"
           and binds == expected)
 except (ValueError, KeyError, TypeError, AttributeError):
@@ -198,7 +223,7 @@ except (ValueError, KeyError, TypeError, AttributeError):
 if not ok:
     sys.exit(1)
 print(cid)
-' "$state" "$runtime" "$image" "$2" "${3:-}"
+' "$state" "$runtime" "$image" "$2" "${3:-}" "${dashboard_host:-}" "${dashboard_port:-}"
 }
 
 # A transfer never uses an attached radio, proxy or running controller.
@@ -272,7 +297,7 @@ if [[ $1 == export || $1 == import || $1 == setup ]]; then
             '  systemctl --user daemon-reload && systemctl --user enable --now matterscout.service' \
             'Once ~/.local/bin/matterscout ready succeeds, get a sign-in code' \
             '  ~/.local/bin/matterscout login' \
-            'Open http://127.0.0.1:5580/ to sign in.'
+            'Open http://<gateway-ip>:5580/ or http://127.0.0.1:5580/ on the gateway.'
     }
     if (( $# == 1 )); then
         [[ -t 2 ]] || fail 'Run setup in an interactive terminal to receive a private sign-in code.'
@@ -360,6 +385,37 @@ except (OSError, http.client.HTTPException):
     if [[ -e $state/.starting || -L $state/.starting ]]; then
         fail 'First start is still in progress. Wait for the gateway to finish before running commands.'
     fi
+    if [[ $1 == listen && $# -gt 1 ]]; then
+        verify_receipt
+        # This path runs only in the owner's terminal. No browser request
+        # or unattended restart can install packages or grant permissions.
+        if [[ ${3-} == 80 && $(</proc/sys/net/ipv4/ip_unprivileged_port_start) -gt 80 &&
+            ( ! -x /usr/bin/authbind || ! -x /etc/authbind/byport/80 ) ]]; then
+            [[ -t 0 && -t 1 ]] || fail 'Run matterscout listen in a terminal to authorize port 80.'
+            if ! command -v sudo >/dev/null || ! command -v apt-get >/dev/null; then
+                fail 'Ask the host administrator to authorize port 80 with authbind.'
+            fi
+            printf '%s\n' 'Port 80 requires authbind. Granting this account access to port 80 with sudo.'
+            if [[ ! -x /usr/bin/authbind ]]; then sudo apt-get install -y authbind; fi
+            if [[ ! -x /etc/authbind/byport/80 ]]; then
+                [[ ! -e /etc/authbind/byport/80 && ! -L /etc/authbind/byport/80 ]] ||
+                    fail 'Existing authbind policy for port 80. Ask the host administrator to check it.'
+                sudo install -o "$UID" -m 0500 /dev/null /etc/authbind/byport/80
+            fi
+        fi
+        if (( $# == 3 )) && [[ $3 != 5580 ]]; then
+            active_port=$(local_podman container inspect --format '{{ index .Config.Labels "io.matterscout.port" }}' "$cid")
+            if [[ $3 != "$active_port" ]]; then
+                python3 -I "$updater" --test-port "$2" "$3" || fail 'Port unavailable. Settings unchanged.'
+            fi
+        fi
+        podman --remote=false exec -i --workdir /work "$cid" /usr/local/bin/matterscout "$@"
+        if systemctl --user is-active --quiet matterscout.service; then
+            systemctl --user try-restart matterscout.service
+            printf 'Restarting MatterScout with the saved dashboard settings.\n'
+        fi
+        exit 0
+    fi
     args=(-i)
     if [[ $1 == auth && ${2:-} == set-key && -t 0 && ! -t 1 ]]; then
         fail 'Keep output on the terminal for the hidden API key prompt, or supply the key through a private pipe.'
@@ -411,6 +467,46 @@ if container_exists matterscout; then
 fi
 if [[ $1 == cleanup-stopped ]]; then exit 0; fi
 
+# The launcher and controller both check the saved mode. Never fall back
+# to a wildcard bind for a malformed, unreadable or symlinked preference.
+if ! binding=$(python3 -I - "$state/dashboard-listen" <<'PY'
+import os, re, stat, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+except FileNotFoundError:
+    print("all 5580")
+else:
+    with os.fdopen(fd, "rb") as f:
+        m = os.fstat(fd)
+        if not stat.S_ISREG(m.st_mode) or m.st_uid != os.geteuid() or m.st_nlink != 1 or m.st_mode & 0o077:
+            sys.exit(1)
+        value = re.fullmatch(rb"(local|all)(?: ([1-9][0-9]{1,4}))?\n?", f.read(13))
+    if not value:
+        sys.exit(1)
+    port = int(value[2] or b"5580")
+    if port != 80 and (not 1024 <= port <= 65535 or port == 8081):
+        sys.exit(1)
+    print(value[1].decode(), port)
+PY
+); then
+    printf 'MatterScout: Check state/dashboard-listen. Use all or local in an owner-only file.\n' >&2
+    exit 78
+fi
+read -r listen dashboard_port <<< "$binding"
+dashboard_host=127.0.0.1
+if [[ $listen == all ]]; then dashboard_host=0.0.0.0; fi
+
+# Keep SSH access and HTTP MCP on loopback when using a custom port.
+# The second container socket serves only the authenticated dashboard.
+ports=(--publish "$dashboard_host:5580:5580")
+if [[ $dashboard_port != 5580 ]]; then
+    ports=(--publish 127.0.0.1:5580:5580)
+    if [[ $dashboard_port == 80 ]]; then
+        ports+=(--publish 127.0.0.1:5581:5581)
+    else
+        ports+=(--publish "$dashboard_host:$dashboard_port:5581")
+    fi
+fi
 shopt -s nullglob
 # Keep the waiting page separate from the named gateway, state and BlueZ.
 # Only a fixed status byte reaches the page. Never pass serial numbers.
@@ -428,7 +524,10 @@ radio_status() {
 }
 radio_status
 if [[ -n $issue ]]; then
-    page_network=(--network=slirp4netns --publish 127.0.0.1:5580:5580)
+    page_network=(--network=slirp4netns --publish "$dashboard_host:$dashboard_port:5580")
+    if [[ $dashboard_port == 80 ]]; then
+        page_network=(--network=slirp4netns --publish 127.0.0.1:5580:5580)
+    fi
     page_args=(radio-wait)
     if ! tun_ready; then
         # slirp4netns needs TUN to publish a port. The unprivileged status
@@ -481,6 +580,7 @@ controls=()
 created=
 owned=
 proxy=
+http_proxy_pid=
 attached=
 # Called indirectly by the EXIT trap, including on a systemd stop.
 # shellcheck disable=SC2317
@@ -489,6 +589,7 @@ cleanup() {
     trap - EXIT
     trap '' HUP INT TERM
     set +e
+    if [[ -n $http_proxy_pid ]]; then kill "$http_proxy_pid" 2>/dev/null; wait "$http_proxy_pid" 2>/dev/null; fi
     if [[ -n $owned ]]; then
         timeout -k 2s 40s podman --remote=false stop --time 25 "$owned" >/dev/null
         local_podman rm --ignore "$owned" >/dev/null || rc=1
@@ -542,7 +643,8 @@ fi
 created=$(local_podman create --name matterscout --pull=never --http-proxy=false \
     --label io.matterscout.managed=1 --label "io.matterscout.instance=${run_dir##*/}" \
     --network=slirp4netns:cidr=10.0.2.0/24,enable_ipv6=true,port_handler=slirp4netns \
-    --publish 127.0.0.1:5580:5580 --workdir /work \
+    --label "io.matterscout.listen=$listen" --label "io.matterscout.port=$dashboard_port" \
+    "${ports[@]}" --workdir /work \
     --cap-add NET_ADMIN,NET_RAW --sysctl net.ipv6.conf.all.forwarding=1 \
     --group-add keep-groups --device "$radio:/dev/slzb07" --device /dev/net/tun \
     --volume "$state:/work/state" --volume "$state/otbr:/data" --volume "$socket:/host/bluez:ro" \
@@ -554,6 +656,13 @@ owned=$checked
 kill -0 "$proxy" 2>/dev/null || fail 'Bluetooth proxy stopped during startup.'
 podman --remote=false start --attach --sig-proxy=false "$owned" &
 attached=$!
+if [[ $dashboard_port == 80 ]]; then
+    # Bind as the installing user. Keep a local recovery path if permission
+    # is missing after a move. Never pass the proxy to the MCP listener.
+    verify_receipt
+    python3 -I "$updater" --port-80 "$listen" 9<&- </dev/null &
+    http_proxy_pid=$!
+fi
 rc=0
 wait -n -p done_pid "$attached" "$proxy" || rc=$?
 if [[ ${done_pid:-} == "$proxy" ]]; then

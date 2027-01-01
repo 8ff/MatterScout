@@ -128,7 +128,7 @@ MEASURE = r"""() => {
     }
     for (const box of document.querySelectorAll(".backup-form label.ack")) {
         if (!box.getClientRects().length) continue;
-        const mark = box.querySelector("input[type=checkbox]").getBoundingClientRect();
+        const mark = box.querySelector("input[type=checkbox],input[type=radio]").getBoundingClientRect();
         const label = box.querySelector("span")?.getBoundingClientRect();
         if (mark.width > 32 || !label || label.width < box.clientWidth * .6 ||
             label.right > box.getBoundingClientRect().right + 1)
@@ -238,6 +238,12 @@ def main():
                         issues.append("unexpected markup")
                     if page.locator('select:not(.rule-choice select)').count():
                         issues.append("unexpected form selector")
+                    if name in ("automatic-off", "automatic-on"):
+                        access = page.locator('form[action="/gateway/listen"]')
+                        if (access.count() != 1 or access.locator('input[type=radio]').count() != 2
+                                or access.locator("input[name=listen]:checked").get_attribute("value") != "all"
+                                or access.locator("input[name=port]").input_value() != "5580"):
+                            issues.append("unexpected dashboard access defaults")
                     if name == "pair" and page.locator('input[name="code"][type="password"]').count() != 1:
                         issues.append("unmasked pairing field")
                     if name == "install-choose":

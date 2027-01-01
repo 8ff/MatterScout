@@ -33,6 +33,7 @@ pub(super) enum Operation {
     Check,
     Install(String),
     Automatic { revision: u64, enabled: bool },
+    Listen(crate::listen::Config),
     Stop,
 }
 
@@ -44,6 +45,17 @@ impl Operation {
             "/pair/scan" if fields.is_empty() => Ok(Self::Scan),
             "/gateway/status" if fields.is_empty() => Ok(Self::Status),
             "/gateway/check" if fields.is_empty() => Ok(Self::Check),
+            "/gateway/listen" if fields.len() == 2 => {
+                let mode = match value("listen") {
+                    Some("all") => crate::listen::Mode::All,
+                    Some("local") => crate::listen::Mode::Local,
+                    _ => return Err(BAD),
+                };
+                let port = decimal(value("port").ok_or(BAD)?)?;
+                Ok(Self::Listen(
+                    crate::listen::Config::new(mode, port).map_err(|_| BAD)?,
+                ))
+            }
             "/gateway/automatic" if fields.len() == 2 => {
                 let enabled = match value("automatic") {
                     Some("on") => true,
@@ -73,7 +85,7 @@ impl Operation {
     ) -> String {
         let saved = gate.saved.get();
         let store = gate.store.clone();
-        let stopping = self == Self::Stop;
+        let stopping = self == Self::Stop || matches!(self, Self::Listen(_) if managed());
         if stopping {
             gate.moving.set(Some(Instant::now()));
         }
@@ -104,6 +116,31 @@ impl Operation {
                         Ok("accepted") => ResultPage::Stopping,
                         _ => ResultPage::Problem(UNAVAILABLE),
                     }
+                }
+                Self::Listen(config) => {
+                    let state = store.root();
+                    let Ok(previous) = crate::listen::Config::read(state) else {
+                        return ResultPage::Problem("Check your dashboard access settings.");
+                    };
+                    if previous == config {
+                        return ResultPage::Problem("These settings are already saved.");
+                    }
+                    if previous.port != config.port && config.port != 5580 {
+                        if managed() {
+                            match host(&format!("test-port {} {}", config.mode.name(), config.port)).as_deref() {
+                                Ok("available") => (),
+                                Ok("permission") => return ResultPage::Problem("Port 80 needs permission on the host. Run ~/.local/bin/matterscout listen all 80 in a gateway terminal to enable network access, or choose an unprivileged port."),
+                                _ => return ResultPage::Problem("That port is unavailable. Check the host or choose another port."),
+                            }
+                        } else if crate::listen::check_native_port(config.port).is_err() {
+                            return ResultPage::Problem("Choose an unprivileged port or use the managed gateway for port 80.");
+                        }
+                    }
+                    if config.save(state).is_err() {
+                        return ResultPage::Problem("Couldn’t change dashboard access. Reopen Settings and try again.");
+                    }
+                    let restarting = managed() && matches!(host("apply-listen").as_deref(), Ok("accepted"));
+                    ResultPage::Listen { config, restarting }
                 }
                 Self::Automatic { revision, enabled } => {
                     if managed() && updates::change(store.root(), revision, enabled).is_ok() {
@@ -138,7 +175,14 @@ impl Operation {
             }
         }).await;
         if stopping {
-            if matches!(outcome, ResultPage::Stopping) {
+            if matches!(
+                outcome,
+                ResultPage::Stopping
+                    | ResultPage::Listen {
+                        restarting: true,
+                        ..
+                    }
+            ) {
                 gate.saved.set(None);
             } else {
                 gate.moving.set(None);
@@ -347,6 +391,30 @@ mod tests {
                 )
                 .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn listen_form_requires_owner_and_a_single_known_mode() {
+        let parse = |body: &str| Operation::parse("/gateway/listen", body, "token");
+        for mode in [crate::listen::Mode::All, crate::listen::Mode::Local] {
+            assert_eq!(
+                parse(&format!("csrf=token&listen={}&port=80", mode.name())),
+                Ok(Operation::Listen(crate::listen::Config { mode, port: 80 }))
+            );
+        }
+        for invalid in [
+            "listen=all&port=5580",
+            "csrf=token&listen=all&port=8081",
+            "csrf=token&listen=local&port=65536",
+            "csrf=token&listen=all&port=0",
+            "csrf=token&listen=all&port=80&port=5580",
+            "csrf=bad&listen=all&port=80",
+            "csrf=token&listen=0.0.0.0",
+            "csrf=token&listen=all&listen=local",
+            "csrf=token&listen=all&extra=1",
+        ] {
+            assert!(parse(invalid).is_err());
         }
     }
 

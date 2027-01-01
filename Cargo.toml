@@ -1,6 +1,6 @@
 [package]
 name = "matter-gw"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2024"
 description = "MatterScout, a local Rust controller for Matter over Thread on Linux"
 repository = "https://github.com/8ff/MatterScout"
@@ -64,7 +64,7 @@ mdns-sd = { version = "0.23.1", default-features = false }
 multer = "3.1"
 rand = "0.10"
 # Stdio and authenticated HTTP share the same handler. HTTP reuses the
-# loopback dashboard listener and runs the SDK off the Matter executor.
+# dashboard listener for local peers and runs the SDK off the Matter executor.
 rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
 rpassword = "7"
 rqrr = "0.11"

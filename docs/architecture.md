@@ -17,7 +17,7 @@ radio. The controller uses the host’s Bluetooth LE adapter for pairing.
 | --- | --- | --- |
 | systemd user service | [`matterscout.service`](../deploy/matterscout.service) | [`matter-gw.service`](../deploy/matter-gw.service) for a source build |
 | Controller | Inside the rootless `matterscout` container with OTBR | Host process that [joins the router’s network namespace](../src/stack.rs) |
-| Ports forwarded to host loopback | `5580` for the dashboard and HTTP MCP | `5580` plus `8081` for OTBR |
+| Published ports | Dashboard (default `5580`) and local HTTP MCP on `5580` | Same plus loopback-only `8081` for OTBR |
 | Persistent state on the host | `~/.local/share/matterscout/state/` | `state/` in the gateway’s working directory |
 
 For a managed gateway, systemd runs the [host launcher](../deploy/matterscout)
@@ -83,11 +83,20 @@ their private network.
 ## Where requests enter
 
 - The [web server](../src/native/web.rs) serves the [dashboard](dashboard.md)
-  as HTML and CSS at `http://127.0.0.1:5580/`. A browser session authorizes
+  as HTML and CSS on all IPv4 interfaces by default. **Local only** binds
+  the host port to `127.0.0.1:5580`. The launcher reads `state/dashboard-listen`
+  at startup. Custom ports use a separate browser-only listener, leaving
+  port 5580 on loopback. For port 80, the managed launcher uses systemd
+  socket activation to forward TCP to that listener on loopback port 5581.
+  Both launchers pin the slirp4netns port handler to preserve
+  peer addresses. Remote browsers must use an IPv4 address, and form
+  submissions must match the page origin. Only local clients can reach the
+  agent guide, invite exchange and MCP endpoint. A browser session authorizes
   pairing, settings, device controls, backups and gateway maintenance.
 - Under systemd, the managed [host helper](../deploy/update.py) can expose
   an owner-only Unix socket at `/host/control`. The [dashboard](../src/native/web/gateway.rs)
-  uses it to check releases, install an update or stop the gateway for a move.
+  uses it to check releases, install an update, apply dashboard access changes
+  or stop the gateway for a move.
   The helper checks the caller’s UID and accepts only releases it offered
   in the last ten minutes. Manual and scheduled checks have separate offers.
   For a move, the dashboard verifies a matching export from the same session

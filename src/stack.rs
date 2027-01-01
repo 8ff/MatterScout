@@ -1,6 +1,6 @@
 //! Rootless Podman. Only the router's private network namespace needs NET_ADMIN.
 //! The native process joins that namespace for IPv6 and mDNS. The dashboard
-//! and router API are forwarded to loopback on the host.
+//! is published separately from the loopback-only router API.
 use std::{
     env, fs,
     io::{ErrorKind, Write},
@@ -293,6 +293,7 @@ fn private_dir(path: &Path) -> Result<()> {
 struct Container {
     id: String,
     running: bool,
+    listen: crate::listen::Config,
 }
 
 impl Container {
@@ -316,21 +317,26 @@ impl Container {
             "Unexpected border router image"
         );
         let ports = &info["HostConfig"]["PortBindings"];
-        ensure!(
-            ports.as_object().is_some_and(|p| p.len() == 2),
-            "Unexpected set of published router ports"
-        );
-        for port in ["5580", "8081"] {
-            let mapping = ports[format!("{port}/tcp")]
-                .as_array()
-                .context("Missing loopback port mapping for the gateway")?;
-            ensure!(
-                mapping.len() == 1
-                    && mapping[0]["HostIp"] == "127.0.0.1"
-                    && mapping[0]["HostPort"] == port,
-                "Unexpected gateway binding for port {port}"
-            );
+        let labels = &info["Config"]["Labels"];
+        let mode = match labels["io.matterscout.listen"].as_str() {
+            Some("all") => crate::listen::Mode::All,
+            None | Some("local") => crate::listen::Mode::Local,
+            _ => bail!("Unknown dashboard binding"),
+        };
+        let port = labels["io.matterscout.port"]
+            .as_str()
+            .unwrap_or("5580")
+            .parse()?;
+        let listen = crate::listen::Config::new(mode, port)?;
+        let mut expected = serde_json::json!({
+            "5580/tcp":[{"HostIp":if port == 5580 { mode.address() } else { "127.0.0.1" }, "HostPort":"5580"}],
+            "8081/tcp":[{"HostIp":"127.0.0.1", "HostPort":"8081"}]
+        });
+        if port != 5580 {
+            expected["5581/tcp"] =
+                serde_json::json!([{"HostIp":mode.address(), "HostPort":port.to_string()}]);
         }
+        ensure!(*ports == expected, "Unexpected gateway port bindings");
         ensure!(
             info["HostConfig"]["NetworkMode"]
                 .as_str()
@@ -339,6 +345,7 @@ impl Container {
             "Expected the gateway's private slirp4netns network"
         );
         Ok(Self {
+            listen,
             id: info["Id"].as_str().context("Missing container ID")?.into(),
             running: info["State"]["Running"]
                 .as_bool()
@@ -585,27 +592,73 @@ fn start(existing: bool) -> Result<Container> {
         private_dir(&state)?;
         private_dir(&otbr)?;
     }
+    let listen = crate::listen::Config::read(&state)?;
+    crate::listen::check_native_port(listen.port)?;
     if let Some(r) = router {
         if r.running {
+            ensure!(
+                r.listen == listen,
+                "Dashboard access changed. Stop the controller, run matter-gw down, then restart."
+            );
             return Ok(r);
         }
         r.remove()?;
     }
     crate::native::transfer::radio::prepare(&state, || probe_radio(Some(&port)))?;
-    let id = run("podman", &[
-            "run", "--name", ROUTER, "--label", "io.matter-gw=otbr", "-d",
-            "--network=slirp4netns:cidr=10.0.2.0/24,enable_ipv6=true,port_handler=slirp4netns",
-            "-p", "127.0.0.1:5580:5580", "-p", "127.0.0.1:8081:8081",
-            "--cap-add", "NET_ADMIN,NET_RAW", "--sysctl", "net.ipv6.conf.all.forwarding=1",
-            "--group-add", "keep-groups",
-            &format!("--device={}:/dev/slzb07", port.display()), "--device=/dev/net/tun",
-            "-v", &format!("{}:/data", otbr.display()),
-            "-e", "OT_REST_LISTEN_ADDR=10.0.2.100", "-e", "OT_INFRA_IF=tap0",
-            "-e", DEVICE,
-            "-e", "OT_LOG_LEVEL=4", OTBR_IMAGE,
-        ]).context("Could not launch the border router. Check crun, slirp4netns, and local ports 5580 and 8081.")?;
+    let mode = format!("io.matterscout.listen={}", listen.mode.name());
+    let port_label = format!("io.matterscout.port={}", listen.port);
+    let serial = format!("--device={}:/dev/slzb07", port.display());
+    let mount = format!("{}:/data", otbr.display());
+    let extra = format!("{}:{}:5581", listen.mode.address(), listen.port);
+    let primary = if listen.port == 5580 && listen.mode == crate::listen::Mode::All {
+        "0.0.0.0:5580:5580"
+    } else {
+        "127.0.0.1:5580:5580"
+    };
+    let mut args = vec![
+        "run",
+        "--name",
+        ROUTER,
+        "--label",
+        "io.matter-gw=otbr",
+        "-d",
+        "--network=slirp4netns:cidr=10.0.2.0/24,enable_ipv6=true,port_handler=slirp4netns",
+        "--label",
+        &mode,
+        "--label",
+        &port_label,
+        "-p",
+        primary,
+        "-p",
+        "127.0.0.1:8081:8081",
+        "--cap-add",
+        "NET_ADMIN,NET_RAW",
+        "--sysctl",
+        "net.ipv6.conf.all.forwarding=1",
+        "--group-add",
+        "keep-groups",
+        &serial,
+        "--device=/dev/net/tun",
+        "-v",
+        &mount,
+        "-e",
+        "OT_REST_LISTEN_ADDR=10.0.2.100",
+        "-e",
+        "OT_INFRA_IF=tap0",
+        "-e",
+        DEVICE,
+        "-e",
+        "OT_LOG_LEVEL=4",
+    ];
+    if listen.port != 5580 {
+        args.extend(["-p", &extra]);
+    }
+    args.push(OTBR_IMAGE);
+    let id = run("podman", &args).context(
+        "Could not launch the border router. Check crun, slirp4netns and gateway ports.",
+    )?;
     Container::inspect(&otbr)?
-        .filter(|r| r.running && r.id == id)
+        .filter(|r| r.running && r.id == id && r.listen == listen)
         .context("The expected router did not start. Check podman logs matter-gw-otbr")
 }
 
@@ -728,6 +781,7 @@ mod tests {
     #[test]
     fn cleanup_checks_the_verified_id_even_if_stop_loses_the_exit_status() {
         let container = || Container {
+            listen: crate::listen::Config::default(),
             id: "fixture-id".into(),
             running: true,
         };
@@ -832,6 +886,13 @@ mod tests {
                 .is_ok()
         );
         assert!(Container::verify(&info, Path::new("/b/state/otbr")).is_err());
+        info["HostConfig"]["PortBindings"]["5580/tcp"][0]["HostIp"] = json!("0.0.0.0");
+        assert!(Container::verify(&info, data).is_err());
+        info["Config"]["Labels"]["io.matterscout.listen"] = json!("all");
+        assert_eq!(
+            Container::verify(&info, data).unwrap().listen,
+            crate::listen::Config::default()
+        );
         info["State"]["Running"] = json!(false);
         assert!(
             Container::verify(&info, data)

@@ -22,7 +22,7 @@ An agent can write rules that switch power on future events or send [notificatio
 
 To limit an agent to these tools, use HTTP without separate shell, file or controller socket access. Revoking a key or invite leaves any separate access intact. The [project instructions](../AGENTS.md) tell coding agents to stop on unsupported requests.
 
-HTTP clients need access to `127.0.0.1:5580` on the gateway, directly or through an [SSH tunnel](operations.md#remote-dashboard-and-mcp). Keep that port on loopback. A hosted chatbot without a local client cannot claim an invite.
+HTTP clients need access to `127.0.0.1:5580` on the gateway, directly or through an [SSH tunnel](operations.md#remote-dashboard-and-mcp). Direct dashboard access over the network does not enable remote agent access. A hosted chatbot without a local client cannot claim an invite.
 
 Commands below use the managed gateway. Run them as the installing user from any directory while the container is running. [Native builds](#native-builds) use different commands.
 

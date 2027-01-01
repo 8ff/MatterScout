@@ -498,7 +498,12 @@ fn dashboard_samples() {
             policy.enabled = true;
             policy.revision = 1;
         }
-        gateway::section(&mut section, "demo", Some(Ok(policy)));
+        gateway::section(
+            &mut section,
+            "demo",
+            Some(Ok(policy)),
+            Ok(crate::listen::Config::default()),
+        );
         let (name, action) = if enabled {
             ("automatic-on", "Disable")
         } else {

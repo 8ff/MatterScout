@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="606" viewBox="0 0 860 606" role="img" aria-labelledby="title desc">
   <title id="title">How the packaged MatterScout gateway works</title>
-  <desc id="desc">A browser or HTTP agent reaches port 5580 on host loopback. Terminal commands and stdio agents use Podman exec. One rootless container holds the Rust controller and OpenThread Border Router, with persistent state mounted from the host. Everyday traffic travels through the SLZB-07 radio over Thread. Setup also uses the Linux host's Bluetooth adapter via a BlueZ proxy.</desc>
+  <desc id="desc">Browsers use port 5580. HTTP agents connect locally. Terminal commands and stdio agents use Podman exec. One rootless container holds the Rust controller and OpenThread Border Router, with persistent state mounted from the host. Everyday traffic travels through the SLZB-07 radio over Thread. Setup also uses the Linux host's Bluetooth adapter via a BlueZ proxy.</desc>
   <defs>
     <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1">
       <stop stop-color="#292235"/>
@@ -41,7 +41,7 @@
   </g>
   <circle cx="282" cy="116" r="3.5" fill="#a3afce"/>
   <text x="94" y="52">Browser and HTTP agents</text>
-  <text x="94" y="76" class="detail">Host loopback · 127.0.0.1:5580</text>
+  <text x="94" y="76" class="detail">Port 5580 · Local agents only</text>
   <text x="514" y="52">Terminal and stdio agents</text>
   <text x="514" y="76" class="detail">Local launcher · podman exec</text>
 

@@ -66,6 +66,7 @@ fn accepted(name: &str) -> bool {
             | "rules.json"
             | "settings.json"
             | "updates.json"
+            | "dashboard-listen"
             | "access.json"
     ) {
         return true;
@@ -242,6 +243,11 @@ fn validate(state: &Path, destination: Option<&Path>) -> Result<String> {
     let (sessions, agents) = auth::validate_backup(state)?;
     let timers = countdown::validate_backup(&dir)?;
     let channels = settings::backup_config(state, destination)?;
+    let config = crate::listen::Config::read(state)?;
+    let access = match config.mode {
+        crate::listen::Mode::All => "All IPv4 interfaces",
+        crate::listen::Mode::Local => "Local only",
+    };
     let updates = if super::updates::read(state)?.enabled {
         " Automatic updates are on."
     } else {
@@ -249,7 +255,7 @@ fn validate(state: &Path, destination: Option<&Path>) -> Result<String> {
     };
     let count = |n: usize, label: &str| format!("{n} {label}{}", if n == 1 { "" } else { "s" });
     Ok(format!(
-        "{active} paired, {} pending, {} labeled. {} ({} paused), {}, {}, {} and {}.{updates}",
+        "{active} paired, {} pending, {} labeled. {} ({} paused), {}, {}, {} and {}.{updates} Dashboard: {access}, port {}.",
         inventory.len() - active,
         labels.len(),
         count(records.len(), "rule"),
@@ -257,7 +263,8 @@ fn validate(state: &Path, destination: Option<&Path>) -> Result<String> {
         count(timers, "timer record"),
         count(channels, "notification channel"),
         count(sessions, "browser"),
-        count(agents, "agent grant")
+        count(agents, "agent grant"),
+        config.port
     ))
 }
 

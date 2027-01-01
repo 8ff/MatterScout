@@ -1,4 +1,4 @@
-//! Only the loopback listener handles credentials. Never send a cookie or
+//! Only local peers reach the agent handlers. Never send a cookie or
 //! Authorization header on to the protocol handler or controller socket.
 use super::*;
 use crate::native::{auth, authoring};

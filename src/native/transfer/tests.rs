@@ -178,6 +178,8 @@ fn full_transfer_preserves_inventory_identity_access_timers_and_handlers() -> Re
     let key = access.create(&session, 0, "Example client")?;
     let login = access.challenge()?;
     crate::native::updates::change(&state, 0, true)?;
+    let listen = crate::listen::Config::new(crate::listen::Mode::Local, 8080)?;
+    listen.save(&state)?;
     let (full, report) = snapshot(&state)?;
     assert!(report.contains("Automatic updates are on."));
     assert!(report.contains("2 paired, 2 pending, 1 labeled"));
@@ -191,6 +193,8 @@ fn full_transfer_preserves_inventory_identity_access_timers_and_handlers() -> Re
     fs::set_permissions(&copy, Permissions::from_mode(0o700))?;
     assert_eq!(unpack(&archive, &copy, Path::new("/work/state"))?, report);
     assert!(crate::native::updates::read(&copy)?.enabled);
+    assert_eq!(crate::listen::Config::read(&copy)?, listen);
+    assert!(report.contains("Local only"));
     assert_eq!(collect(&copy)?.len(), full.len());
     for item in &full {
         let path = copy.join(&item.name);

@@ -4,6 +4,7 @@ mod actions;
 mod ble;
 mod container;
 mod discovery;
+mod listen;
 mod native;
 mod router;
 mod rules;
@@ -60,6 +61,12 @@ enum Action {
     ContainerStart,
     /// Expose device discovery and rule editing on MCP stdio for a local AI client.
     Mcp,
+    /// Show or set dashboard access on the next gateway start.
+    Listen {
+        mode: Option<listen::Mode>,
+        #[arg(requires = "mode")]
+        port: Option<u16>,
+    },
     /// Sign in a browser or manage agent keys for the local HTTP server.
     #[command(subcommand)]
     Auth(native::auth::Command),
@@ -150,6 +157,7 @@ fn main() -> Result<ExitCode> {
         Action::ContainerStart => container::start(&router),
         Action::Mcp => native::mcp::serve(),
         Action::Auth(cmd) => cmd.execute(),
+        Action::Listen { mode, port } => listen::command(mode, port),
         Action::CheckState => {
             stack::validate_service_state()?;
             native::check_state()

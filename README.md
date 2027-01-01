@@ -17,7 +17,7 @@
 **2. Install MatterScout on the PC or Pi.**
 
 <details>
-<summary>Browser on another computer? Use SSH first</summary>
+<summary>Setting up a Pi from another computer? Connect over SSH for setup.</summary>
 
 Open a terminal on the computer with your browser. Replace `user` with your gateway’s Linux username and `host` with its IP address or hostname.
 
@@ -25,7 +25,7 @@ Open a terminal on the computer with your browser. Replace `user` with your gate
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:5580:127.0.0.1:5580 user@host
 ```
 
-Run the installer below in this same window. The SSH connection lets your browser reach the dashboard.
+Run the installer below in this window. Keep SSH open until you’ve chosen a network or imported a backup.
 
 </details>
 
@@ -40,7 +40,9 @@ On Debian, review the [required packages](docs/installation.md#prepare-the-host)
 **3. When the setup code appears, open [http://127.0.0.1:5580/](http://127.0.0.1:5580/).**
 
 - Enter the code from the terminal and choose **Start a new gateway** or **Import backup**.
-- When the terminal prints a **sign-in code**, select **Open dashboard** and enter this second code.
+- When the terminal prints a **sign-in code**, open the dashboard and enter it.
+
+**On your phone or another computer**, open `http://<gateway-ip>:5580/` using the gateway’s IPv4 address. The live dashboard listens on all IPv4 interfaces by default. HTTP is unencrypted. Use a trusted network. [Change the port or switch to local only](docs/operations.md#remote-dashboard-and-mcp) in **Settings → Gateway**.
 
 [Pair a device](docs/dashboard.md#pair-a-device) · [Start at boot](docs/installation.md#start-at-boot) · [Installation guide](docs/installation.md) · [Troubleshooting](docs/operations.md#troubleshooting)
 

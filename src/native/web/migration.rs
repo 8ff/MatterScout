@@ -185,7 +185,7 @@ impl Setup {
             req, len, initial, ..
         } = deadline(
             IO_LIMIT,
-            read_head(reader, &mut buf, &mut headers, &mut theme),
+            read_head(reader, &mut buf, &mut headers, &mut theme, Scope::Local),
         )
         .await
         .ok_or("408 Request Timeout")??;

@@ -81,7 +81,7 @@ elif cmd == "run" and mode in ("setup", "import"):
 elif cmd == "run":
     if (root/"tun").exists():
         assert args[-2:] == ["b" * 64, "radio-wait"] and "--network=slirp4netns" in args
-        assert args[args.index("--publish")+1] == "127.0.0.1:5580:5580"
+        assert args[args.index("--publish")+1] == "0.0.0.0:5580:5580"
     else:
         assert args[-3:] == ["b" * 64, "radio-wait", "--loopback"]
         assert "--network=host" in args and "--publish" not in args and "--user=65534:65534" in args
@@ -98,7 +98,13 @@ elif cmd == "create":
     assert "--pull=never" in args and args[-1] == "b" * 64
     def values(flag):
         return [args[i+1] for i, arg in enumerate(args) if arg == flag]
-    assert values("--publish") == ["127.0.0.1:5580:5580"]
+    address = "127.0.0.1" if mode in ("local", "custom", "port80") else "0.0.0.0"
+    publishing = [address + ":5580:5580"]
+    if mode == "custom":
+        publishing.append("0.0.0.0:9123:5581")
+    if mode == "port80":
+        publishing.append("127.0.0.1:5581:5581")
+    assert values("--publish") == publishing
     assert values("--group-add") == ["keep-groups"]
     assert values("--workdir") == ["/work"]
     assert not values("--env") and not any("INITIALIZE" in arg for arg in args)
@@ -118,7 +124,13 @@ elif cmd == "create":
         assert pathlib.Path(control[0]["Source"]).is_socket()
     net, = [a.split("=", 1)[1] for a in args if a.startswith("--network=")]
     assert "enable_ipv6=true" in net
-    ports = {"5580/tcp": [{"HostIp": "127.0.0.1", "HostPort":"5580"}]}
+    assert labels["io.matterscout.listen"] == ("local" if mode == "local" else "all")
+    assert "port_handler=slirp4netns" in net
+    assert labels["io.matterscout.port"] == {"custom":"9123", "port80":"80"}.get(mode, "5580")
+    ports = {}
+    for binding in publishing:
+        ip, port, internal = binding.split(":")
+        ports[internal + "/tcp"] = [{"HostIp": ip, "HostPort": port}]
     info = dict(Name="matterscout",Id=cid,Image=args[-1],Config=dict(Labels=labels),
                 Mounts=mounts,State=dict(Running=False),
                 HostConfig=dict(NetworkMode=net,PortBindings=ports))
@@ -141,7 +153,7 @@ elif cmd == "start":
     obj["State"]["Running"] = True
     record.write_text(json.dumps(obj))
     (root / "started").touch()
-    if mode in ("exit", "managed"):
+    if mode in ("exit", "managed", "local", "custom", "port80"):
         sys.exit(78)
     while record.exists():
         time.sleep(0.02)
@@ -220,6 +232,9 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
 
     help_text = run("--help")
     assert b"Usage" in help_text and b"cleanup-stopped" not in help_text
+    assert b"80" in run("listen", "--help")
+    for bad in (("other",), ("all", "8081"), ("local", "22"), ("all", "0"), ("local", "01"), ("all", "80", "extra")):
+        run("listen", *bad, rc=1)
     assert b"flash" in help_text and b"--check" in run("flash", "--help")
     for bad in (("--yes",), ("--force",), ("--device", "/dev/other"), ("--check", "extra")):
         run("flash", *bad, rc=1)
@@ -257,6 +272,33 @@ with tempfile.TemporaryDirectory(prefix="ms-test-") as temp, http.server.HTTPSer
     assert not (root/"proxy").exists()
     run("start", rc=1, mode="legacy")
     run("start", rc=1, mode="uncertain")
+    preference = state / "dashboard-listen"
+    preference.symlink_to("missing")
+    run("start", rc=78)
+    preference.unlink()
+    preference.write_text("all\nlocal")
+    preference.chmod(0o600)
+    run("start", rc=78)
+    preference.write_text("local\n")
+    run("start", rc=78, mode="local")
+    assert (root/"started").exists() and not record.exists()
+    (root/"started").unlink()
+    for value in ["all 8081", "local 0", "all 65536", "local 22", "all 80\nextra"]:
+        preference.write_text(value)
+        run("start", rc=78)
+        assert not (root/"started").exists()
+    preference.write_text("all 9123\n")
+    run("start", rc=78, mode="custom")
+    assert (root/"started").exists() and not record.exists()
+    (root/"started").unlink()
+    preference.write_text("all")
+    preference.chmod(0o644)
+    run("start", rc=78)
+    preference.chmod(0o600)
+    restart()
+    preference.unlink()
+    (root/"started").unlink()
+    (root/"proxy").unlink()
     extra = root / "usb-SMLIGHT_SMLIGHT_SLZB-07_second"
     # No state, proxy or gateway is attached to the temporary waiting page.
     radio.unlink()

@@ -1,5 +1,4 @@
-//! One HTTP request per connection. Podman publishes the private OTBR
-//! namespace address only on the host's IPv4 loopback interface.
+//! One request per connection. Only the dashboard accepts LAN traffic.
 mod access;
 mod agent;
 pub(crate) mod demo;
@@ -10,7 +9,7 @@ mod photo;
 use std::{
     cell::{Cell, RefCell},
     io::ErrorKind,
-    net::{Shutdown, TcpListener, TcpStream},
+    net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
     time::{Duration, Instant},
 };
 
@@ -156,6 +155,7 @@ pub(super) async fn serve(
     view: impl Fn() -> Snapshot,
     power: impl AsyncFn(u64, u16, bool) -> Result<()>,
 ) -> Result<()> {
+    let config = crate::listen::Config::read(std::path::Path::new("state"))?;
     let listener = Async::<TcpListener>::bind(([10, 0, 2, 100], 5580))
         .context("Cannot bind the dashboard in the Thread router namespace")?;
     let server = Server {
@@ -169,22 +169,50 @@ pub(super) async fn serve(
         token: random_hex(),
         busy: Cell::new(false),
     };
-    // No detached tasks, unbounded streams or keep-alive connections.
+    // Custom ports have a separate browser-only listener. In particular, a
+    // local TCP proxy for port 80 can never turn a LAN client into an agent.
+    let handle = async |stream: &mut Async<TcpStream>| {
+        let mut pending = None;
+        let Ok(std::net::SocketAddr::V4(peer)) = stream.get_ref().peer_addr() else {
+            return;
+        };
+        let scope = if stream
+            .get_ref()
+            .local_addr()
+            .is_ok_and(|addr| addr.port() == 5581)
+        {
+            Scope::Custom(config.port)
+        } else {
+            Scope::live(
+                *peer.ip(),
+                if config.port == 5580 {
+                    config.mode
+                } else {
+                    crate::listen::Mode::Local
+                },
+            )
+        };
+        let reply = server.request(stream, &mut pending, scope).await;
+        if let Some(proof) = pending {
+            // Reserve the delivery slot before the next yield.
+            server.busy.set(true);
+            let _slot = Slot(&server.busy);
+            proof.send(stream, reply, &server.gate).await;
+        } else {
+            write_reply(stream, reply, IO_LIMIT).await;
+        }
+    };
+    let custom = async {
+        if config.port == 5580 {
+            return std::future::pending().await;
+        }
+        let socket = Async::<TcpListener>::bind(([10, 0, 2, 100], 5581))
+            .context("Cannot bind the custom dashboard listener")?;
+        serve_ui(&socket, &handle).await
+    };
     or(
         or(server.mesh.process(capture), gateway::automatic(&server)),
-        serve_ui(&listener, async |stream| {
-            let mut pending = None;
-            let reply = server.request(stream, &mut pending).await;
-            if let Some(proof) = pending {
-                // No yield between taking the export result and reserving the
-                // delivery slot. A second request cannot stop a partial export.
-                server.busy.set(true);
-                let _slot = Slot(&server.busy);
-                proof.send(stream, reply, &server.gate).await;
-            } else {
-                write_reply(stream, reply, IO_LIMIT).await;
-            }
-        }),
+        or(serve_ui(&listener, &handle), custom),
     )
     .await
 }
@@ -305,18 +333,19 @@ where
 {
     #[cfg(test)]
     async fn handle(&self, reader: &mut (impl AsyncRead + Unpin)) -> String {
-        self.request(reader, &mut None).await
+        self.request(reader, &mut None, Scope::Local).await
     }
 
     async fn request(
         &self,
         reader: &mut (impl AsyncRead + Unpin),
         pending: &mut Option<migration::Delivery>,
+        scope: Scope,
     ) -> String {
         let mut theme = Theme::default();
         let incoming = deadline(
             IO_LIMIT,
-            read_themed(reader, &self.gate, &self.token, &mut theme),
+            read_themed(reader, &self.gate, &self.token, &mut theme, scope),
         )
         .await;
         let response =
@@ -905,6 +934,7 @@ async fn read_request(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Par
         &access::Gate::fixture(),
         token,
         &mut Theme::default(),
+        Scope::Local,
     )
     .await?
     {
@@ -913,8 +943,52 @@ async fn read_request(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Par
     }
 }
 
-// Both listeners enforce the same bounded HTTP/1.1 envelope and loopback Host.
-// Only the live listener accepts credentials and has access to a gateway.
+// The launchers pin the slirp4netns port handler, which preserves client IPs
+// and maps host loopback to the gateway of our fixed 10.0.2.0/24 subnet.
+// Never infer a local peer from Host or a forwarding header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scope {
+    Local,
+    Dashboard,
+    Custom(u16),
+    Status,
+    Denied,
+}
+
+impl Scope {
+    fn live(peer: Ipv4Addr, mode: crate::listen::Mode) -> Self {
+        if peer.is_loopback() || peer == Ipv4Addr::new(10, 0, 2, 2) {
+            Self::Local
+        } else if mode == crate::listen::Mode::All {
+            Self::Dashboard
+        } else {
+            Self::Denied
+        }
+    }
+
+    fn accepts(self, host: &str) -> bool {
+        let (name, port) = match host.split_once(':') {
+            Some((name, port)) => match port.parse::<u16>() {
+                Ok(n) if n != 0 && n.to_string() == port => (name, n),
+                _ => return false,
+            },
+            None => (host, 80),
+        };
+        let local = matches!(name, "127.0.0.1" | "localhost");
+        let numeric = name.parse::<Ipv4Addr>().is_ok_and(|ip| {
+            !ip.is_loopback() && !ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast()
+        });
+        match self {
+            Self::Denied => false,
+            Self::Status => local || numeric,
+            Self::Local => port == 5580 && local,
+            Self::Dashboard => port == 5580 && numeric,
+            Self::Custom(expected) => port == expected && (local || numeric),
+        }
+    }
+}
+
+// All listeners enforce the same bounded HTTP/1.1 envelope.
 struct Head<'h, 'b> {
     req: httparse::Request<'h, 'b>,
     initial: &'b [u8],
@@ -936,6 +1010,7 @@ async fn read_head<'h, 'b>(
     buf: &'b mut [u8],
     headers: &'h mut [httparse::Header<'b>],
     theme: &mut Theme,
+    scope: Scope,
 ) -> Parsed<Head<'h, 'b>> {
     // Limit the whole header even when the client sends only one byte at
     // a time. Search just the newly received bytes and the delimiter overlap.
@@ -967,11 +1042,9 @@ async fn read_head<'h, 'b>(
     }) {
         *theme = palette;
     }
-    let expected = match header("Host")? {
-        Some("127.0.0.1:5580") => "http://127.0.0.1:5580",
-        Some("localhost:5580") => "http://localhost:5580",
-        _ => return Err(FORBIDDEN),
-    };
+    let host = header("Host")?
+        .filter(|value| scope.accepts(value))
+        .ok_or(FORBIDDEN)?;
     for name in ["Transfer-Encoding", "Content-Encoding", "Expect"] {
         if header(name)?.is_some() {
             return Err(BAD);
@@ -979,7 +1052,9 @@ async fn read_head<'h, 'b>(
     }
     let len: usize = decimal(header("Content-Length")?.unwrap_or("0"))?;
     let origin = header("Origin")?;
-    if origin.is_some_and(|s| s != expected) {
+    // Browsers omit the default HTTP port when serializing Origin.
+    let origin_host = host.strip_suffix(":80").unwrap_or(host);
+    if origin.is_some_and(|s| s.strip_prefix("http://") != Some(origin_host)) {
         return Err(FORBIDDEN);
     }
     Ok(Head {
@@ -1007,6 +1082,7 @@ async fn read_themed(
     gate: &access::Gate,
     token: &str,
     theme: &mut Theme,
+    scope: Scope,
 ) -> Parsed<Incoming> {
     let mut buf = request_buffer();
     let mut headers = [httparse::EMPTY_HEADER; 48];
@@ -1016,7 +1092,10 @@ async fn read_themed(
         end,
         used,
         len,
-    } = read_head(reader, &mut buf, &mut headers, theme).await?;
+    } = read_head(reader, &mut buf, &mut headers, theme, scope).await?;
+    if scope != Scope::Local && matches!(req.path, Some("/mcp" | "/agent" | "/agent/claim")) {
+        return Err(FORBIDDEN);
+    }
     let header = |key| unique(req.headers, key);
     let cookies = header("Cookie")?;
     if matches!(req.path, Some("/agent" | "/agent/claim")) {
@@ -1061,7 +1140,7 @@ async fn read_themed(
                 | "/auth/create" | "/auth/invite" | "/auth/revoke" | "/auth/browser"
                 | "/auth/logout-all" | "/auth/add-key" | "/backup/export" | "/pair/scan"
                 | "/gateway/status" | "/gateway/check" | "/gateway/install"
-                | "/gateway/stop" | "/gateway/automatic"),
+                | "/gateway/stop" | "/gateway/automatic" | "/gateway/listen"),
             ),
         ) => path.to_owned(),
         _ => return Err(BAD),
@@ -1317,6 +1396,71 @@ mod tests {
         Snapshot {
             cards: vec![card],
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn direct_access_checks_peer_numeric_host_and_origin_before_processing_credentials() {
+        use crate::listen::Mode;
+        let network = Ipv4Addr::new(192, 0, 2, 40);
+        let scope = Scope::live(network, Mode::All);
+        assert_eq!(scope, Scope::Dashboard);
+        assert_eq!(Scope::live(network, Mode::Local), Scope::Denied);
+        for mode in [Mode::All, Mode::Local] {
+            assert_eq!(Scope::live(Ipv4Addr::new(10, 0, 2, 2), mode), Scope::Local);
+        }
+        let parse = |input: &str, kind| {
+            block_on(read_themed(
+                &mut Cursor::new(input),
+                &access::Gate::fixture(),
+                TOKEN,
+                &mut Theme::default(),
+                kind,
+            ))
+        };
+        let good = post(FORM).replace("localhost", "192.0.2.3");
+        assert!(matches!(
+            parse(&good, scope),
+            Ok(Incoming::Ui(Request::Power(4, 1, true), _))
+        ));
+        assert!(matches!(parse(&good, Scope::Denied), Err(FORBIDDEN)));
+        for host in [
+            "localhost",
+            "127.0.0.1",
+            "0.0.0.0",
+            "gateway.example",
+            "224.0.0.1",
+            "192.0.2.3:80",
+        ] {
+            assert!(matches!(
+                parse(&good.replace("192.0.2.3", host), scope),
+                Err(FORBIDDEN)
+            ));
+        }
+        for invalid in [
+            good.replace("Origin: http://192.0.2.3", "Origin: http://192.0.2.4"),
+            good.replace("Origin: http://192.0.2.3:5580\r\n", ""),
+            good.replace(":5580", ":8081"),
+        ] {
+            assert!(matches!(parse(&invalid, scope), Err(FORBIDDEN)));
+        }
+        for (port, suffix) in [(80, ""), (8050, ":8050")] {
+            let form = good.replace(":5580", suffix);
+            assert!(matches!(
+                parse(&form, Scope::Custom(port)),
+                Ok(Incoming::Ui(Request::Power(4, 1, true), _))
+            ));
+            assert!(matches!(parse(&good, Scope::Custom(port)), Err(FORBIDDEN)));
+            let mcp = format!("GET /mcp HTTP/1.1\r\nHost: localhost{suffix}\r\n\r\n");
+            assert!(matches!(parse(&mcp, Scope::Custom(port)), Err(FORBIDDEN)));
+        }
+        for path in ["/agent", "/agent/claim", "/mcp"] {
+            for host in ["192.0.2.3", "localhost"] {
+                let req = format!(
+                    "GET {path} HTTP/1.1\r\nHost: {host}:5580\r\nX-Forwarded-For: 127.0.0.1\r\n\r\n"
+                );
+                assert!(matches!(parse(&req, scope), Err(FORBIDDEN)));
+            }
         }
     }
 

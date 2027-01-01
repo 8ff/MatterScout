@@ -33,11 +33,13 @@ On Debian, the installer lists any missing [host packages](#prepare-the-host) an
 
 1. Wait for the **setup code** to appear in the terminal. On the gateway, open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). To use a browser on another computer, [open an SSH tunnel](operations.md#remote-dashboard-and-mcp) first, then open the same address.
 2. Enter the setup code. Choose **Start a new gateway** to create a Thread network or [**Import backup**](operations.md#move-to-another-linux-host) to keep existing pairings.
-3. Once the gateway starts, the terminal prints a separate **sign-in code**. Choose **Open dashboard** and enter this second code. You can now [pair an accessory](dashboard.md#pair-a-device).
+3. When the terminal prints a **sign-in code**, open the dashboard and enter it. On the gateway, choose **Open dashboard**. On a trusted network you can go straight to `http://<gateway-ip>:5580/` from another device. Replace `<gateway-ip>` with the gateway’s IPv4 address.
 
 Both codes expire after ten minutes. If setup was interrupted before you chose a network, rerun the installer. For a running gateway, request a new sign-in code with `~/.local/bin/matterscout login`.
 
-For an unattended gateway, [start the service at boot](#start-at-boot) and [enable automatic updates](operations.md#automatic-updates).
+The live dashboard listens on all IPv4 interfaces by default. HTTP is unencrypted. To restrict it, use [**Settings → Gateway → Dashboard access**](operations.md#remote-dashboard-and-mcp).
+
+[Pair an accessory](dashboard.md#pair-a-device). For an unattended gateway, [start the service at boot](#start-at-boot) and [enable automatic updates](operations.md#automatic-updates).
 
 ### Manual download
 
@@ -46,7 +48,7 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 ```bash
 (
   set -eu
-  version=0.1.5
+  version=0.1.6
   release="https://github.com/8ff/MatterScout/releases/download/v$version"
   file="matterscout-$version-linux-$(dpkg --print-architecture).run"
   mkdir "matterscout-$version"
@@ -57,18 +59,18 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 )
 ```
 
-Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.5`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
+Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.6`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
 
 ```bash
-gh attestation verify "matterscout-0.1.5-linux-$(dpkg --print-architecture).run" \
-  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.5 \
+gh attestation verify "matterscout-0.1.6-linux-$(dpkg --print-architecture).run" \
+  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.6 \
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
 
 Run the verified installer without `sudo`, then [complete setup](#finish-setup-in-your-browser).
 
 ```bash
-bash "matterscout-0.1.5-linux-$(dpkg --print-architecture).run"
+bash "matterscout-0.1.6-linux-$(dpkg --print-architecture).run"
 ```
 
 To build the managed package locally, run `bash install.sh` from a source checkout. This uses Podman to compile the locked Rust dependencies. Both installers fetch the pinned router image if needed. The packaged installer prepares the application without network access inside the build container.
@@ -112,7 +114,7 @@ A standalone binary or container serves [the dashboard](http://127.0.0.1:5580/) 
 docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
-[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.5`. For real devices, use the [managed gateway](#quick-install).
+[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.6`. For real devices, use the [managed gateway](#quick-install).
 
 ### Standalone binary
 
@@ -133,10 +135,10 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.5-linux-arm64.tar.gz
+  file=matterscout-0.1.6-linux-arm64.tar.gz
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   tar -xzf "$file"
-  ./matterscout-0.1.5-linux-arm64/matter-gw
+  ./matterscout-0.1.6-linux-arm64/matter-gw
 )
 ```
 
@@ -145,7 +147,7 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.5-linux-arm64.oci
+  file=matterscout-0.1.6-linux-arm64.oci
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   podman run --network=slirp4netns --rm --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 "oci-archive:$PWD/$file"
 )
@@ -171,7 +173,7 @@ Expected results are `true crun`, `TUN available` and `b true`. The last check c
 
 MatterScout uses BlueZ to discover devices and send them the Thread network credentials during pairing. If the host has multiple Bluetooth adapters, MatterScout uses only `hci0`. Paired devices keep working over Thread with Bluetooth turned off.
 
-Only the dashboard and authenticated MCP endpoint are published on `127.0.0.1:5580`. The router API stays inside the container. See the [architecture diagram](architecture.md).
+The dashboard uses port 5580. HTTP MCP accepts local connections only. The router API stays inside the container. See the [architecture diagram](architecture.md).
 
 ### Prepare the USB radio
 
@@ -229,7 +231,7 @@ cargo build --release --locked
 
 For a dashboard preview, run `./target/release/matter-gw` in a fresh checkout. See [Testing MatterScout](../TESTING.md) for simulator and hardware tests. The native controller stores private data in `state/` relative to this directory. If you downloaded a ZIP, restore the executable bit on the optional helper with `chmod +x matter-ai`.
 
-For real devices, [prepare the host and radio](#prepare-the-host). The native controller uses `nsenter` to join a separate `matter-gw-otbr` container's network namespace. Reserve loopback ports 5580 and 8081. **Keep 8081 private.** It serves an unauthenticated API that can expose Thread credentials.
+For real devices, [prepare the host and radio](#prepare-the-host). The native controller uses `nsenter` to join a separate `matter-gw-otbr` container's network namespace. Reserve port 5580 for the dashboard and loopback port 8081 for the router. **Keep 8081 private.** It serves an unauthenticated API that can expose Thread credentials.
 
 ### First start
 

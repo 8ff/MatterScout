@@ -153,6 +153,14 @@ def dashboard_control():
 
             assert ask("install " + target) == "stale"
             assert ask("restart") == "stale" and not action.exists()
+            for invalid in ("all 8081", "all 22", "local 65536", "other 80", "all 80 extra"):
+                assert ask("test-port " + invalid) in ("unavailable", "stale")
+            with socket.socket() as occupied:
+                occupied.bind(("127.0.0.1", 0))
+                occupied.listen()
+                number = occupied.getsockname()[1]
+                assert ask(f"test-port local {number}") == "unavailable"
+            assert ask(f"test-port local {number}") == "available"
             assert ask("check") == "available " + target
             assert ask("install 1.2.3.4") == "stale" and not action.exists()
             # A scheduled check cannot consume the owner's manual review.
@@ -175,6 +183,9 @@ def dashboard_control():
             assert "--user" in args and "--unit=matterscout-maintenance.service" in args
             assert args[-5:] == ["--perform", "install", PIN, target, "sha256:" + digest(package)]
             assert ask("install " + target) == "stale"  # no replay
+            assert ask("apply-listen extra") == "stale"
+            assert ask("apply-listen") == "accepted"
+            assert action.read_text().splitlines()[-3:] == ["--perform", "apply-listen", PIN]
             assert ask("stop") == "accepted"
             assert action.read_text().splitlines()[-3:] == ["--perform", "stop", PIN]
         finally:
@@ -211,6 +222,10 @@ def dashboard_control():
             raise AssertionError("Installer lock released before service stop")
 
         invoke.side_effect = ensure_locked
+        helper["perform"]("apply-listen", PIN)
+        invoke.assert_called_once_with(["systemctl", "--user", "try-restart", "matterscout.service"],
+                                       check=True, timeout=180)
+        invoke.reset_mock()
         helper["perform"]("stop", PIN)
         invoke.side_effect = None
         with lock.open("rb") as installer:

@@ -6,13 +6,19 @@ use crate::native::updates::{self, CURRENT as VERSION};
 pub(super) fn settings(html: &mut String, csrf: &str) {
     let policy = crate::native::web::gateway::managed()
         .then(|| updates::read(std::path::Path::new("state")));
-    section(html, csrf, policy);
+    section(
+        html,
+        csrf,
+        policy,
+        crate::listen::Config::read(std::path::Path::new("state")),
+    );
 }
 
 pub(super) fn section(
     html: &mut String,
     csrf: &str,
     policy: Option<anyhow::Result<updates::Policy>>,
+    mode: anyhow::Result<crate::listen::Config>,
 ) {
     let token = escape(csrf);
     write!(html,r#"<section id="gateway"><div class="heading"><h2>Gateway</h2><span class="quiet">v{VERSION}</span></div>
@@ -23,6 +29,10 @@ pub(super) fn section(
     } else {
         html.push_str(r#"</div><p class="quiet">For installation and updates, see the <a href="https://github.com/8ff/MatterScout#update" rel="noreferrer">update guide</a>.</p>"#);
     }
+    match mode {
+        Ok(mode) => listen(html, &token, mode, policy.is_some()),
+        Err(_) => html.push_str(r#"<p role="alert">Check the contents and permissions of <code>state/dashboard-listen</code>.</p>"#),
+    }
     if let Some(policy) = policy {
         automatic(html, &token, policy);
         write!(html,r##"<details class="agent-options"><summary>Stop this gateway for a move</summary>
@@ -32,6 +42,30 @@ pub(super) fn section(
 <button>Stop and disable this gateway</button></form></details>"##).unwrap();
     }
     html.push_str("</section>");
+}
+
+fn listen(html: &mut String, token: &str, config: crate::listen::Config, managed: bool) {
+    let (all, local) = match config.mode {
+        crate::listen::Mode::All => (" checked", ""),
+        crate::listen::Mode::Local => ("", " checked"),
+    };
+    let restart = if managed {
+        "Saving restarts the gateway."
+    } else {
+        "Restart the gateway after saving."
+    };
+    let port = config.port;
+    write!(html, r#"<form class="backup-form automatic" method="post" action="/gateway/listen">
+<input name="csrf" type="hidden" value="{token}">
+<h3>Dashboard access</h3>
+<div class="backup-fields" role="radiogroup" aria-label="Listen on">
+<label class="ack"><input type="radio" name="listen" value="all"{all}><span>All interfaces</span></label>
+<label class="ack"><input type="radio" name="listen" value="local"{local}><span>Local only</span></label>
+</div>
+<label>HTTP port<input name="port" type="number" inputmode="numeric" min="80" max="65535" required value="{port}"></label>
+<p class="quiet">Default 5580. Use 80 with host permission, or 1024–65535 except 8081.</p>
+<p>HTTP is unencrypted. Use all interfaces only on a trusted network. Local only disconnects remote browsers. {restart}</p>
+<button class="refresh">Save dashboard access</button></form>"#).unwrap();
 }
 
 fn automatic(html: &mut String, token: &str, policy: anyhow::Result<updates::Policy>) {
@@ -66,6 +100,10 @@ fn automatic(html: &mut String, token: &str, policy: anyhow::Result<updates::Pol
 
 pub(in crate::native) enum ResultPage {
     PreferenceSaved,
+    Listen {
+        config: crate::listen::Config,
+        restarting: bool,
+    },
     Current,
     Available(String),
     Installing(String),
@@ -83,6 +121,7 @@ pub(in crate::native) enum ResultPage {
 pub(in crate::native) fn render(theme: Theme, csrf: &str, result: ResultPage) -> String {
     let title = match &result {
         ResultPage::PreferenceSaved => "Automatic updates",
+        ResultPage::Listen { .. } => "Dashboard access saved",
         ResultPage::Current => "Up to date",
         ResultPage::Available(_) => "Update available",
         ResultPage::Installing(_) => "Update requested",
@@ -102,6 +141,31 @@ pub(in crate::native) fn render(theme: Theme, csrf: &str, result: ResultPage) ->
     };
     match result {
         ResultPage::PreferenceSaved => html.push_str("<p>Preference saved.</p>"),
+        ResultPage::Listen { config, restarting } => {
+            html.push_str(if restarting {
+                "<p>Gateway restart requested. Give it a moment before reconnecting.</p>"
+            } else if crate::container::enabled() {
+                "<p>Restart required. Run <code>systemctl --user restart matterscout.service</code> on the gateway or restart your foreground launcher.</p>"
+            } else {
+                "<p>Restart the native service to apply this setting. If running manually, stop the controller, run <code>matter-gw down</code> and start it again.</p>"
+            });
+            let hostname = if config.mode == crate::listen::Mode::Local {
+                "127.0.0.1"
+            } else {
+                "&lt;gateway-ip&gt;"
+            };
+            write!(
+                html,
+                "<p>After restart, open <code>http://{hostname}{}/</code>.</p>",
+                config.suffix()
+            )
+            .unwrap();
+            if config.mode == crate::listen::Mode::Local {
+                html.push_str(
+                    "<p>Use a browser on the gateway or connect through an SSH tunnel.</p>",
+                );
+            }
+        }
         ResultPage::Status {
             thread,
             bluetooth,

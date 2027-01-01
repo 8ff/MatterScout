@@ -206,7 +206,7 @@ if [[ $mode == install ]]; then
 with socket.socket() as s:
     try:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("127.0.0.1", 5580))
+        s.bind(("0.0.0.0", 5580))
         s.listen()
     except OSError:
         raise SystemExit("MatterScout: port 5580 is busy. Check for an existing gateway.")'
@@ -508,6 +508,7 @@ fi
 # before the service can open the radio. Upgrades never enter the wizard.
 if ! "$update" && [[ -d $state/.awaiting-setup ]]; then
     say 'Open http://127.0.0.1:5580/ to import your backup or choose a new network.'
+    say 'After setup the dashboard listens on all IPv4 interfaces by default. Use a trusted network. HTTP is unencrypted.'
     "$launcher" setup
 fi
 

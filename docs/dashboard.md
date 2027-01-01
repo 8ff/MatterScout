@@ -2,7 +2,9 @@
 
 [MatterScout](../README.md) · [Rules](rules.md) · [Notifications](notifications.md) · [Agents](agents.md)
 
-Use the [dashboard](http://127.0.0.1:5580/) on the gateway or [connect over SSH](operations.md#remote-dashboard-and-mcp) from another computer. The dashboard works without JavaScript. Rules keep running when you close the browser.
+On a trusted network, open `http://<gateway-ip>:5580/` using the gateway’s IPv4 address. On the gateway itself, open [http://127.0.0.1:5580/](http://127.0.0.1:5580/). The dashboard works without JavaScript. Rules keep running when you close your browser.
+
+**Settings → Gateway → Dashboard access** lets you [change the HTTP port or switch to local only](operations.md#remote-dashboard-and-mcp). HTTP is unencrypted.
 
 [Sign in](#sign-in) · [Check gateway health](#check-gateway-health) · [Pair a device](#pair-a-device) · [Watch events](#watch-events) · [Read the Thread mesh](#read-the-thread-mesh)
 
@@ -26,7 +28,7 @@ To add another browser, choose **Settings → Access → Browsers → Get a sign
 
 Enter the code and choose **Sign in**. Spaces, hyphens and letter case don’t matter. The code expires after one use, 10 minutes or eight incorrect attempts. Issuing another code cancels the previous one. Keep codes private. Anyone signed in can control devices and export a backup.
 
-Browser sessions last up to 30 days across gateway restarts. Use the same hostname when you return.
+Browser sessions last up to 30 days across gateway restarts. Use the same address when you return. Switching between the local address and the gateway’s network address requires a separate sign-in.
 
 - **Settings → Access → Sign out** ends this session.
 - **Settings → Access → Browsers → Sign out all browsers** ends every browser session and cancels pending sign-in codes. [Agent access](agents.md) is separate.

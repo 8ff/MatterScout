@@ -2156,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "matter-gw"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "age",
  "anyhow",
