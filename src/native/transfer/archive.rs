@@ -149,7 +149,9 @@ pub(super) fn unpack(bytes: &[u8], out: &Path, target: &Path) -> Result<String> 
         INVALID
     );
     let report = validate(out, Some(target))?;
-    thread::verify(&collect(out)?, None)?;
+    // Always derive this locally after validating the archive. A backup cannot
+    // supply its own marker or authorize radio changes on ordinary restarts.
+    radio::stage(out, &collect(out)?)?;
     for dir in directories.into_iter().rev() {
         File::open(dir)?.sync_all()?;
     }

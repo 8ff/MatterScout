@@ -11,6 +11,11 @@ if [[ $1 != peer ]]; then
     ip link add tap0 type dummy
     ip addr add 10.0.2.100/24 dev tap0
     ip link set tap0 up
+    # Our simulator holds a second slave descriptor for its entire life.
+    # TIOCEXCL would survive the probe and block the real router's open.
+    if [[ -f /work/state/.restore-radio ]]; then
+        export OT_RCP_DEVICE=${OT_RCP_DEVICE%&uart-exclusive}
+    fi
     exec /qa/uart "$@"
 fi
 

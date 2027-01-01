@@ -6,7 +6,7 @@
 
 ## Install a gateway
 
-[Moving? Back up and stop the old gateway first.](docs/operations.md#move-to-another-linux-host)
+[Moving or replacing a USB stick? Restore your gateway from a backup.](docs/operations.md#move-to-another-linux-host)
 
 **1. Plug in the USB stick.**
 

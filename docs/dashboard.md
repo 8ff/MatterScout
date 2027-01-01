@@ -10,7 +10,7 @@ Use the [dashboard](http://127.0.0.1:5580/) on the gateway or [connect over SSH]
 
 For real accessories, connect one [supported radio](installation.md#prepare-the-usb-radio) and use the managed gateway. The [demo](installation.md#try-the-dashboard) runs without hardware.
 
-On an installed gateway, reconnect the original stick and check [serial permissions](installation.md#prepare-the-usb-radio). Unplugging clears temporary access. The gateway retries automatically. If the page disappears while Thread starts, refresh after a minute.
+On an installed gateway, reconnect its stick and check [serial permissions](installation.md#prepare-the-usb-radio). Unplugging clears temporary access. The gateway retries automatically. To use a different stick, [import a backup on a fresh installation](operations.md#move-to-another-linux-host).
 
 ## Sign in
 

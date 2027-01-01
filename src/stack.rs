@@ -20,6 +20,7 @@ fn bounded(program: &str, args: &[&str]) -> Result<Output> {
     let limit = match (program, args.first().copied()) {
         ("podman", Some("run")) => "180s", // Includes the first image download.
         ("podman", Some("stop")) => "20s",
+        ("/bin/sh", Some("-ec")) => "35s", // Radio-only startup probe.
         _ => "8s",
     };
     let out = Command::new("timeout")
@@ -516,6 +517,60 @@ pub(crate) fn check_saved_state(state: &Path) -> Result<()> {
     Ok(())
 }
 
+// Use the pinned router itself to ask which settings name the RCP selects.
+// Before s6 starts, /var/lib/thread must be absent. Keep the scratch files
+// in the disposable container, entirely separate from the saved /data.
+// The native launcher uses the same probe in a radio-only container.
+const PROBE: &str = r#"
+set -eu
+umask 077
+test -c /dev/slzb07
+test ! -e /var/lib/thread && test ! -L /var/lib/thread || exit 1
+probe=$(mktemp -d)
+ln -sT "$probe" /var/lib/thread
+trap 'unlink /var/lib/thread; rm -f -- "$probe"/*.data; rmdir -- "$probe"' EXIT
+timeout -k 2s 25s /usr/sbin/otbr-agent --auto-attach=0 --radio-version \
+    --vendor-name MatterScout --model-name Gateway -B lo -s -d3 "$OT_RCP_DEVICE" >/dev/null 2>&1
+find "$probe" -mindepth 1 -maxdepth 1 -type f -printf '%f\n'
+"#;
+const DEVICE: &str = "OT_RCP_DEVICE=spinel+hdlc+uart:///dev/slzb07?uart-baudrate=460800&uart-flow-control&uart-exclusive";
+
+pub(crate) fn probe_radio(port: Option<&Path>) -> Result<String> {
+    let response = if let Some(path) = port {
+        bounded(
+            "podman",
+            &[
+                "run",
+                "--rm",
+                "--network=none",
+                "--log-driver=none",
+                "--http-proxy=false",
+                "--security-opt=no-new-privileges",
+                "--cap-drop=all",
+                "--group-add",
+                "keep-groups",
+                &format!("--device={}:/dev/slzb07", path.display()),
+                "-e",
+                DEVICE,
+                "--entrypoint",
+                "/bin/sh",
+                OTBR_IMAGE,
+                "-ec",
+                PROBE,
+            ],
+        )?
+    } else {
+        ensure!(crate::container::enabled(), "Expected a managed gateway");
+        bounded("/bin/sh", &["-ec", PROBE])?
+    };
+    // No diagnostic here should contain serial numbers or settings names.
+    ensure!(
+        response.status.success(),
+        "Cannot identify the restored gateway's radio. Check the SLZB-07, its firmware and serial permissions."
+    );
+    String::from_utf8(response.stdout).map_err(|_| anyhow::anyhow!("Invalid radio response"))
+}
+
 /// Keep the running namespace intact so existing native clients stay connected.
 /// A stopped container may reference an old USB node. Recreate only that
 /// container, using the same private Thread state and the current serial path.
@@ -536,6 +591,7 @@ fn start(existing: bool) -> Result<Container> {
         }
         r.remove()?;
     }
+    crate::native::transfer::radio::prepare(&state, || probe_radio(Some(&port)))?;
     let id = run("podman", &[
             "run", "--name", ROUTER, "--label", "io.matter-gw=otbr", "-d",
             "--network=slirp4netns:cidr=10.0.2.0/24,enable_ipv6=true,port_handler=slirp4netns",
@@ -545,7 +601,7 @@ fn start(existing: bool) -> Result<Container> {
             &format!("--device={}:/dev/slzb07", port.display()), "--device=/dev/net/tun",
             "-v", &format!("{}:/data", otbr.display()),
             "-e", "OT_REST_LISTEN_ADDR=10.0.2.100", "-e", "OT_INFRA_IF=tap0",
-            "-e", "OT_RCP_DEVICE=spinel+hdlc+uart:///dev/slzb07?uart-baudrate=460800&uart-flow-control&uart-exclusive",
+            "-e", DEVICE,
             "-e", "OT_LOG_LEVEL=4", OTBR_IMAGE,
         ]).context("Could not launch the border router. Check crun, slirp4netns, and local ports 5580 and 8081.")?;
     Container::inspect(&otbr)?

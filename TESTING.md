@@ -59,7 +59,7 @@ python3 -I tests/migration.py LOCAL_IMAGE_ID
 
 The [dashboard test](tests/webui.py) checks the first visit, sample controls, missing radio and state, and shutdown with Ctrl+C. It uses a temporary loopback port. For Docker, run `python3 -I tests/webui.py docker IMAGE_NAME`. The migration test checks terminal and browser imports with disposable data, including cancellation, incorrect passphrases and refusal to overwrite an existing gateway.
 
-Use the [virtual Thread radio tests](tests/virtual-radio/README.md) to verify that a dashboard backup restores the original Thread network, controller identity and browser access. The test also checks service registration after a restart.
+Use the [virtual Thread radio tests](tests/virtual-radio/README.md) to restore a dashboard backup onto a radio with a different hardware ID. The test checks the original Thread network, operational address, controller identity, browser access and service registration after a restart.
 
 ### Check the public source tree
 
@@ -227,7 +227,7 @@ Run this Bash block from the development checkout as a regular user. For the sta
 
 Look for **Offline check passed**. Compare the paired, pending and labeled device counts with the export summary. The import summary includes paused rules. `check-state` verifies bindings and counts enabled rules only.
 
-Only a live test with the original radio can verify Thread attachment. Follow [Move to another Linux host](docs/operations.md#move-to-another-linux-host) for a permanent restore. Never run two copies of the same controller identity.
+Check Thread attachment on the destination with the original or a replacement radio. Follow [Move to another Linux host](docs/operations.md#move-to-another-linux-host) for a permanent restore. Never run two copies of the same controller identity.
 
 ## Running gateway checks
 

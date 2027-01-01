@@ -56,8 +56,18 @@ the controller or radio.
   identity before OTBR forms the Thread network. The marker lets an
   interrupted start resume. Once both are saved, MatterScout removes it.
 - Restoring a [backup](operations.md#move-to-another-linux-host) installs
-  the existing identity and network together. Every subsequent start
-  requires both. Missing state stops startup.
+  the existing identity and network together. The importer records a
+  fingerprint of the saved Thread dataset in a private `state/.restore-radio`
+  file. The archive cannot supply this file.
+
+OpenThread [names its settings file after the radio](https://github.com/openthread/openthread/blob/main/src/posix/platform/settings.cpp#L77-L98).
+On the first start after import, a version probe with automatic attachment
+disabled uses disposable storage to discover that name. If the radio changed,
+[MatterScout moves the complete settings file](../src/native/transfer/radio.rs)
+without overwriting another file. This preserves the router’s operational
+address and counters. The controller starts only after the live dataset
+matches the imported fingerprint. That check clears the file, so ordinary
+starts never reassign a radio. Ambiguous or missing settings stop the restore.
 
 If the launcher finds no radio, multiple radios or a radio it cannot
 access, it serves a waiting page. It passes only a status code,

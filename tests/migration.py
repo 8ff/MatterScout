@@ -33,7 +33,7 @@ def populate(state):
 
     thread = state / "otbr/thread"
     thread.mkdir(exist_ok=True)
-    (thread / "0_sample.data").write_bytes(sample_thread())
+    (thread / "0_abc.data").write_bytes(sample_thread())
     for node, name, paths in [(10, "Sample plug", ["1/6/0"]), (11, "Sample motion", ["1/1030/0", "2/1030/0"])]:
         save(f"native/node-{node}.json",
              dict(id=node, vendor=4476, product=12, name=name, paths=paths, device_index=node))
@@ -73,6 +73,10 @@ def inventory(state):
     for path in state.rglob("*"):
         name = str(path.relative_to(state))
         assert not path.is_symlink()
+        if name == ".restore-radio":
+            assert path.is_file() and path.stat().st_size == 32
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+            continue
         if path.is_dir() or name in ("actions.lock", "native/.labels.lock", "native/controller.sock"):
             continue
         assert path.is_file()
@@ -132,7 +136,7 @@ def browser_import(image, dest, archive, password):
         code, _, _ = http("/setup/review", bytes(body), "multipart/form-data; boundary=" + boundary)
         assert code == 303 and not (dest / "state").exists()
         code, _, page = http()
-        assert code == 200 and b"Backup verified" in page
+        assert code == 200 and b"Backup verified" in page and b"replacement with Thread firmware" in page
         return field(b"revision", page)
 
     try:
@@ -229,6 +233,7 @@ def exercise(image, root):
 
     archive.write_bytes(good)
     result = command(restore, "import", name, password=password)
+    assert (dest / "state/.restore-radio").is_file()
     assert all(part in result for part in [b"2 paired", b"2 pending", b"2 labeled", b"2 rules",
                                            b"1 paused", b"1 timer", b"2 notification"])
     assert inventory(dest / "state") == original
@@ -239,6 +244,7 @@ def exercise(image, root):
     wizard = root / "wizard"
     wizard.mkdir()
     browser_import(image, wizard, good, password)
+    assert (wizard / "state/.restore-radio").read_bytes() == (dest / "state/.restore-radio").read_bytes()
     assert inventory(wizard / "state") == original
     print(f"Encrypted CLI and browser migrations verified across {len(original)} files.")
 

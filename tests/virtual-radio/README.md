@@ -1,6 +1,6 @@
 # Test the packaged image with virtual Thread radios
 
-Test Thread startup and recovery without USB hardware. For Matter pairing and rules, use the [accessory simulator](../../TESTING.md#testing-matterscout).
+Test Thread startup and recovery without USB hardware. GitHub Actions runs this test against the release image on both Linux architectures before publishing. For Matter pairing and rules, use the [accessory simulator](../../TESTING.md#testing-matterscout).
 
 ## Requirements
 
@@ -21,7 +21,7 @@ The first run verifies [three pinned downloads](build.sh) with SHA-256 and build
 ## Expected results
 
 1. First boot consumes `state/.starting` and creates a Thread network and controller identity.
-2. The test downloads an encrypted backup from the dashboard, reviews it and restores it on a fresh installation. The original browser session, network, identity and automatic update preference survive the move. A private test socket lets the signed-in owner turn updates on and off without contacting a host service.
+2. The test downloads an encrypted backup from the dashboard and imports it on a fresh installation with a different radio. It checks that the factory ID changed while the operational address, browser session, network, controller identity and automatic update preference survived the move. A private test socket lets the signed-in owner turn updates on and off without contacting a host service.
 3. A replacement container restarts from the restored state. Each boot checks radio health, the neighbor table and a fresh `_matter._tcp` service registration.
 4. Startup with empty, unmarked state exits with status 78 and leaves the directory unchanged.
 

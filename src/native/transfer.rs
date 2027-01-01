@@ -22,6 +22,7 @@ use super::{auth, countdown, identity::Identity, labels, settings, store};
 use crate::{rules, stack};
 
 mod archive;
+pub(crate) mod radio;
 mod thread;
 use archive::{pack, unpack};
 
@@ -126,6 +127,11 @@ fn inventory(state: &Path, dir: &str, paths: &mut BTreeSet<String>) -> Result<()
         } else {
             format!("{dir}/{leaf}")
         };
+        if name == radio::MARKER {
+            // This one-boot receipt is generated locally, never archived.
+            radio::pending(state)?.context(INVALID)?;
+            continue;
+        }
         if matches!(
             name.as_str(),
             "actions.lock" | "native/.labels.lock" | "native/controller.sock"
@@ -521,7 +527,7 @@ impl Import {
         let pass = prompt(self.passphrase_stdin, false)?;
         let report = inspect(Path::new("."), &bytes, pass)?.publish()?;
         println!(
-            "Backup restored. {report}\nKeep the old gateway stopped. Move its USB radio before starting here. Restored handlers and notification settings apply on startup."
+            "Backup restored. {report}\nKeep the old gateway stopped. Connect the original or a replacement SLZB-07 with Thread firmware before startup. Restored handlers and notification settings apply on startup."
         );
         Ok(())
     }

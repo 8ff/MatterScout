@@ -104,22 +104,28 @@ Use only backups you trust. A restored handler can run with gateway permissions,
 
 On a fresh host, use the [staged installer](installation.md#install-without-starting) and run `~/.local/bin/matterscout setup`. Open **Import backup**, select the file, enter the passphrase and choose **Review backup**. MatterScout decrypts the archive and checks the saved data before showing the device, rule and access counts. Select **Choose another file** to discard the staged copy, then press Ctrl+C in the setup terminal to exit. To test on the original host, use a [standalone binary in a private temporary directory](../TESTING.md#check-a-backup-offline).
 
-An offline check cannot establish a radio connection. Verify Thread attachment after startup with the original radio.
+After startup, check **Settings → Gateway → Check gateway health** to confirm the radio has joined the saved network.
 
 ## Move to another Linux host
 
-**Run only one copy of a gateway.** The replacement needs the encrypted backup and the original USB radio. Use v0.1.2 or later on the source and install the same or a newer version on the destination. [Update an older gateway](#update-an-installation) to enable export.
+**Keep the old gateway stopped while the replacement is running.** Both copies have the same controller identity.
+
+Use the original USB stick or another [base SLZB-07 with Thread firmware](installation.md#prepare-the-usb-radio). To use a different stick, install **v0.1.5 or later** before importing. A backup from v0.1.2 or later works. The destination must be at least as new as the source.
+
+**Original stick broken?** If you already have a backup and the old gateway is off, skip to step 4 on a fresh installation. If you still have the gateway files, [export with the service stopped](#move-from-the-terminal). The original stick can stay disconnected.
 
 Use these steps for a **managed service**. For a native or foreground gateway, [move from the terminal](#move-from-the-terminal).
 
 1. **Prepare the new host.** Check [Linux requirements and serial access](installation.md#prepare-the-host). Use a fresh installation. Import never merges or replaces an existing gateway.
 2. **Export on the old host.** [Save a backup](#back-up-the-gateway) once pairing and edits are finished. Wait for the download to complete. The backup captures the state at export time. Avoid further changes until shutdown. If a device or timer changes state during the move, you can [export again with the service stopped](#move-from-the-terminal).
 3. **Stop the old gateway.** In the same browser, choose **Settings → Gateway → Stop this gateway for a move** within 15 minutes. If the data changed, export again. Confirm `systemctl --user is-active matterscout.service` reports `inactive` before disconnecting the radio. This shutdown also disables automatic startup.
-4. **Connect the original radio to the new host.** Run the [gateway installer](installation.md#quick-install) and enter its setup code. If using SSH, point the tunnel at the new host.
+4. **Connect one prepared stick to the new host.** Run the [gateway installer](installation.md#quick-install) and enter its setup code. If using SSH, point the tunnel at the new host.
 5. **Import the backup.** Choose **Import backup**, select the file, enter the passphrase and choose **Review backup**. Check the counts and confirm **Import backup**. Wait for the installer to report that the gateway is ready.
 6. **Verify the move.** Sign in and check the Thread network, devices, rules, access, notifications and update preference. Confirm that a device responds before retiring the old host.
 
-To roll back, stop and disable the replacement **before** moving the radio back. On the original managed host, run `systemctl --user enable --now matterscout.service`. Keep the original installation intact until the move is verified.
+At the first start after import, MatterScout matches the saved Thread settings to the connected stick and checks the network before starting the controller. Your devices keep their pairings. Battery-powered devices may take longer to reconnect. Swapping sticks on a running installation skips this process.
+
+Keep the original installation intact until you verify the move. To roll back, stop and disable the replacement first. Reconnect the original stick to the old host and run `systemctl --user enable --now matterscout.service`. Changes made on the new host stay there.
 
 ### Move from the terminal
 

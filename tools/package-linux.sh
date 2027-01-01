@@ -98,6 +98,9 @@ run=(podman --remote=false run --rm --pull=never --network=none --http-proxy=fal
 "${run[@]}" "$image" check
 python3 -I "$src/tests/webui.py" podman "$image"
 python3 -I "$src/tests/migration.py" "$image"
+if [[ ${MATTERSCOUT_TEST_VIRTUAL_RADIOS:-0} == 1 ]]; then
+    python3 -I "$src/tests/virtual-radio/run.py" "$image"
+fi
 # The format string is interpreted by dpkg-query.
 # shellcheck disable=SC2016
 "${run[@]}" --entrypoint /usr/bin/dpkg-query "$image" -W '-f=${source:Package} ${source:Version}\n' |

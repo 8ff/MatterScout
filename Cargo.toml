@@ -1,6 +1,6 @@
 [package]
 name = "matter-gw"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 description = "MatterScout, a local Rust controller for Matter over Thread on Linux"
 repository = "https://github.com/8ff/MatterScout"

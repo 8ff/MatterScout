@@ -40,13 +40,14 @@ def podman(*args, data=b""):
 
 
 @contextlib.contextmanager
-def boot(image, command, state, control=None):
+def boot(image, command, state, control=None, radio=1):
     # Only this fixture gets the virtual UART. No USB, D-Bus or port publishing.
     flags = [
         "--pull=never", "--network=none", "--http-proxy=false", "--workdir=/work",
         "--security-opt=no-new-privileges", "--cap-add=NET_ADMIN,NET_RAW",
         "--device=/dev/net/tun", "--sysctl=net.ipv6.conf.all.forwarding=1",
         "--label=io.matterscout.qa=virtual-radio", "--entrypoint=/qa/simulate",
+        "--env", f"QA_RADIO={radio}", "--log-driver=none",
         "--volume", f"{OUTPUT / 'bin'}:/qa:ro", "--volume", f"{state}:/work/state",
         "--volume", f"{state / 'otbr'}:/data",
     ]
@@ -184,6 +185,7 @@ def exercise(cid, state, cookie=None):
     else:
         cookie = sign_in(cid)
     require(not os.path.lexists(state / ".starting"), "First-start marker was not cleared")
+    require(not os.path.lexists(state / ".restore-radio"), "Restore was not confirmed")
     status = inside(cid, "bash", "-ec", f"exec {CLI} status 2>&1")
     require(b"leader" in status and b"offline" not in status.lower(),
             "Expected a live controller and Thread leader")
@@ -207,7 +209,8 @@ def exercise(cid, state, cookie=None):
             "Expected a private owner-only controller identity")
     dataset = ot(cid, "dataset", "active", "-x")
     require(re.fullmatch(rb"[a-fA-F0-9]{2,508}", dataset), "Missing active Thread dataset")
-    return (hashlib.sha256(dataset).digest(), hashlib.sha256(identity.read_bytes()).digest()), cookie
+    return (hashlib.sha256(dataset).digest(), hashlib.sha256(identity.read_bytes()).digest(),
+            ot(cid, "extaddr")), cookie
 
 
 def main():
@@ -250,6 +253,7 @@ def main():
         print("First boot with the installer's marker", flush=True)
         with boot(image["Id"], command, state, control) as cid:
             before, cookie = exercise(cid, state)
+            original = ot(cid, "eui64")
             automatic_updates(cid, cookie, True)
             archive, password = save_backup(cid, cookie)
 
@@ -261,16 +265,18 @@ def main():
         restored = replacement / "state"
         require((state / "access.json").read_bytes() == (restored / "access.json").read_bytes(),
                 "Access records changed during the move")
-        print("Verifying the original session and network on the replacement", flush=True)
+        print("Verifying the original session and network on a different Thread radio", flush=True)
         require((state / "updates.json").read_bytes() == (restored / "updates.json").read_bytes(),
                 "Automatic update settings changed during the move")
-        with boot(image["Id"], command, restored, control) as cid:
+        require((restored / ".restore-radio").is_file(), "Missing import receipt")
+        with boot(image["Id"], command, restored, control, radio=3) as cid:
             after, _ = exercise(cid, restored, cookie)
+            require(ot(cid, "eui64") != original, "Expected a replacement hardware ID")
             automatic_updates(cid, cookie, False)
         require(before == after, "The migration changed the Thread dataset or identity")
 
         print("Restarting with the restored state", flush=True)
-        with boot(image["Id"], command, restored) as cid:
+        with boot(image["Id"], command, restored, radio=3) as cid:
             after, _ = exercise(cid, restored)
         require(before == after, "Thread dataset or controller identity changed on restart")
 

@@ -4,6 +4,8 @@
 #include <errno.h>
 #include <pty.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -19,6 +21,9 @@ int main(int argc, char **argv)
     if (getpid() != 1 || argc < 2 || stat("/run/.containerenv", &info) != 0)
         return 2;
     if (lstat("/dev/slzb07", &info) == 0 || errno != ENOENT)
+        return 2;
+    const char *radio = getenv("QA_RADIO");
+    if (!radio || (strcmp(radio, "1") && strcmp(radio, "3")))
         return 2;
 
     int master, slave;
@@ -36,7 +41,7 @@ int main(int argc, char **argv)
         if (dup2(master, STDIN_FILENO) < 0 || dup2(master, STDOUT_FILENO) < 0)
             fail("dup2");
         close(master);
-        execl("/qa/ot-rcp", "ot-rcp", "-L", "127.0.0.1", "1", NULL);
+        execl("/qa/ot-rcp", "ot-rcp", "-L", "127.0.0.1", radio, NULL);
         fail("ot-rcp");
     }
     close(master);

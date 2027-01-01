@@ -225,7 +225,7 @@ def main(args):
         print("Run matterscout flash to convert this stick to OpenThread RCP.")
         return
     print("This replaces Zigbee with OpenThread RCP 2.4.5.0. Zigbee devices will lose this coordinator.")
-    print("Moving an existing gateway? Use its original radio. A new stick has a different identity.")
+    print("Replacing a radio? Import the gateway backup on a fresh installation after flashing.")
     if input("Type FLASH to replace the firmware: ") != "FLASH":
         raise FlashError("Cancelled. Nothing written.")
     print("Downloading and verifying firmware…", flush=True)

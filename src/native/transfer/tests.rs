@@ -19,7 +19,7 @@ fn empty_gateway(root: &Path) -> Result<PathBuf> {
         fs::create_dir(&path)?;
         fs::set_permissions(path, Permissions::from_mode(0o700))?;
     }
-    private(&state.join("otbr/thread/0_sample.data"), &thread::sample())?;
+    private(&state.join("otbr/thread/0_abc.data"), &thread::sample())?;
     Ok(state)
 }
 
@@ -94,7 +94,7 @@ fn fixture(root: &Path) -> Result<PathBuf> {
         &state.join("scripts/templates").join("a".repeat(202)),
         b"long name",
     )?;
-    for path in ["native/controller.sock", "otbr/thread/0_sample-tmp.data"] {
+    for path in ["native/controller.sock", "otbr/thread/0_abc-tmp.data"] {
         private(&state.join(path), b"fixture only, must never be exported")?;
     }
     Ok(state)
@@ -318,7 +318,7 @@ fn accepts_only_canonical_data_names() {
     for name in [
         "native/identity.bin",
         "native/node-3.json",
-        "otbr/thread/0_sample.data",
+        "otbr/thread/0_abc.data",
         "rules.json",
         "settings.json",
     ] {

@@ -14,7 +14,7 @@ pub(super) fn settings(html: &mut String, csrf: &str) {
 <label>Confirm passphrase<input name="repeat" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label></div>
 <small>Use at least 12 characters. The encrypted backup contains private keys, webhooks, access records and local scripts.</small>
 <button class="primary">Export encrypted backup</button>
-<p class="quiet">To move, stop this gateway after downloading. Connect its radio to the new host and choose <strong>Import backup</strong> on the new gateway’s setup page. <a href="https://github.com/8ff/MatterScout/blob/main/docs/operations.md#move-to-another-linux-host" rel="noreferrer">Moving guide</a></p>
+<p class="quiet">To move, stop this gateway after downloading. On the new host, connect the original or a replacement SLZB-07 and choose <strong>Import backup</strong>. <a href="https://github.com/8ff/MatterScout/blob/main/docs/operations.md#move-to-another-linux-host" rel="noreferrer">Moving guide</a></p>
 </form></details></section>"##,escape(csrf)).unwrap();
 }
 
@@ -90,7 +90,7 @@ pub(in crate::native) fn render(
         Step::Review { report, revision } => {
             write!(html, r#"<form class="backup-form" method="post" action="/setup/restore">{token}<input name="revision" type="hidden" value="{}">
 <p class="verified">Backup verified</p><p>{}</p>
-<p>The backup includes your Thread network and controller identity. Use the original USB radio on this gateway.</p>
+<p>Connect the original SLZB-07 or a replacement with Thread firmware. At first startup, MatterScout checks that the connected radio loads your saved network.</p>
 <p>Import restores browser and agent access as of the backup date. Expired access stays expired. Saved notification scripts can run with gateway permissions.</p>
 <label class="ack"><input type="checkbox" required name="confirm" value="restore"><span>I trust this backup and the old gateway is stopped.</span></label>
 <button class="primary">Import backup</button></form>
@@ -99,7 +99,7 @@ pub(in crate::native) fn render(
         Step::Finished { restored, managed } => {
             if restored {
                 html.push_str(
-                    "<p>Keep the old gateway stopped and use its USB radio on this host.</p>",
+                    "<p>Keep the old gateway stopped. Leave the Thread stick connected while MatterScout verifies your network.</p>",
                 );
             }
             html.push_str(if managed {

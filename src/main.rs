@@ -320,6 +320,7 @@ fn prepare_mesh(router: &Router) -> Result<bool> {
     }
     // Service registration can lag leader election by several seconds.
     wait_for(check_registration)?;
+    native::transfer::radio::finish(std::path::Path::new("state"), router)?;
     Ok(true)
 }
 

@@ -64,7 +64,7 @@ Usage: matterscout flash [--check]
 Stop the gateway and close other apps using the USB stick. Connect one
 base SMLIGHT SLZB-07. Use --check to detect firmware without flashing.
 Conversion replaces Zigbee firmware and requires interactive confirmation.
-To move an existing gateway, bring its original Thread stick.
+To use a replacement stick, import your backup on a fresh gateway.
 HELP
                 exit 0 ;;
             --check) ;;
@@ -336,7 +336,7 @@ if names:
 PY
     if [[ -f $transfer/backup.tar.age ]]; then unlink "$transfer/backup.tar.age"; fi
     rmdir -- "$transfer"
-    printf 'Import complete. Keep the original gateway stopped and use its USB radio.\n'
+    printf 'Backup imported. Keep the old gateway stopped. Connect the original or a replacement SLZB-07 with Thread firmware.\n'
     next_steps
     exit 0
 fi

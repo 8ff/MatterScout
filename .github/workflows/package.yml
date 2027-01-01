@@ -37,16 +37,18 @@ jobs:
       - name: Check the native build environment
         run: |
           test "$(dpkg --print-architecture)" = "$ARCH"
-          if ! command -v crun || ! command -v newuidmap || ! command -v newgidmap || ! command -v skopeo || ! command -v slirp4netns; then
+          if ! command -v crun || ! command -v newuidmap || ! command -v newgidmap || ! command -v skopeo || ! command -v slirp4netns || ! command -v ninja || ! command -v cmake; then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends crun uidmap skopeo slirp4netns
+            sudo apt-get install -y --no-install-recommends crun uidmap skopeo slirp4netns build-essential cmake ninja-build
           fi
           podman --version
           engine=$(podman --remote=false info --format '{{.Host.Security.Rootless}} {{.Host.OCIRuntime.Name}}')
           echo "Rootless and OCI runtime: $engine"
           test "$engine" = "true crun"
 
-      - name: Test the native binary, rootless container and Linux installer
+      - name: Test the native binary, virtual radio replacement, container and installer
+        env:
+          MATTERSCOUT_TEST_VIRTUAL_RADIOS: "1"
         run: ./tools/package-linux.sh dist/release
 
       - name: Test the installed update command and Docker trial

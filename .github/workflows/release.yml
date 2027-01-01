@@ -144,7 +144,18 @@ jobs:
           fi
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
           notes=(--generate-notes)
-          if [[ $tag == v0.1.4 ]]; then
+          if [[ $tag == v0.1.5 ]]; then
+            notes=()
+            cat > ../notes.md <<EOF
+          **Restore a gateway with a replacement SLZB-07.** Your original USB stick can stay behind, even if it has failed.
+
+          1. Save an encrypted backup and stop the old gateway. If the stick has failed, you can [export with the service stopped]($docs/docs/operations.md#move-from-the-terminal).
+          2. Connect one [SLZB-07 with Thread firmware]($docs/docs/installation.md#prepare-the-usb-radio) to a fresh v0.1.5 installation.
+          3. Choose **Import backup** during setup. MatterScout checks the saved network on first startup and keeps your existing pairings.
+
+          [Follow the moving guide]($docs/docs/operations.md#move-to-another-linux-host). Only run one copy of a gateway at a time.
+          EOF
+          elif [[ $tag == v0.1.4 ]]; then
             notes=()
             cat > ../notes.md <<EOF
           **Convert a base SMLIGHT SLZB-07 from Zigbee to Thread** with the managed Linux launcher.

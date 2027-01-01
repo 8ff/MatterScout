@@ -149,6 +149,7 @@ pub fn prepare() -> Result<()> {
     } else {
         validate_saved()
             .context("Incomplete installation. Restore the matching state directory.")?;
+        native::transfer::radio::prepare(root, || stack::probe_radio(None))?;
     }
     Ok(())
 }
