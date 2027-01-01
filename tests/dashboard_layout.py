@@ -8,8 +8,8 @@ from playwright.sync_api import sync_playwright
 
 
 SAMPLES = Path(__file__).resolve().parents[1] / "target/dashboard-samples"
-WIDTHS = (320, 360, 375, 390, 414, 480, 544, 672, 768, 832, 900, 912, 1024,
-          1041, 1120, 1169, 1233, 1280, 1440, 1920)
+WIDTHS = (320, 360, 375, 390, 414, 480, 544, 560, 561, 672, 689, 736, 737,
+          768, 832, 900, 912, 1024, 1041, 1120, 1169, 1233, 1280, 1440, 1920)
 
 # Page scripts stay disabled. The test driver measures the rendered boxes.
 # Radio tables and other intentionally scrollable regions can be wider.
@@ -126,13 +126,43 @@ MEASURE = r"""() => {
         if ((Math.max(a,b) + .05) / (Math.min(a,b) + .05) < 7)
             problems.push("low contrast " + pair);
     }
+    // Inspect each line of a wrapped link separately. A single bounding box
+    // includes whitespace that can legitimately contain another link.
+    const targets = [];
+    for (const e of document.querySelectorAll("a[href],button,summary,textarea,input,select")) {
+        if (e.matches(".skip,.sr") || !e.checkVisibility()) continue;
+        for (const r of e.getClientRects()) {
+            if (r.width < 1 || r.height < 1) continue;
+            for (const [other, box] of targets) {
+                if (e !== other && !other.contains(e) && !e.contains(other) &&
+                    r.left + 1 < box.right && box.left + 1 < r.right &&
+                    r.top + 1 < box.bottom && box.top + 1 < r.bottom)
+                    problems.push(e.tagName + "." + e.className + " overlaps " +
+                                  other.tagName + "." + other.className);
+            }
+            targets.push([e, r]);
+        }
+    }
     for (const box of document.querySelectorAll(".backup-form label.ack")) {
         if (!box.getClientRects().length) continue;
         const mark = box.querySelector("input[type=checkbox],input[type=radio]").getBoundingClientRect();
         const label = box.querySelector("span")?.getBoundingClientRect();
-        if (mark.width > 32 || !label || label.width < box.clientWidth * .6 ||
+        if (box.clientHeight < 44 || mark.width > 32 || !label || label.width < box.clientWidth * .6 ||
             label.right > box.getBoundingClientRect().right + 1)
             problems.push("confirmation text clipped");
+    }
+    // Fixed labels should fit. Device names and readings can wrap naturally.
+    for (const label of document.querySelectorAll(".climate .metric small, .palette-title")) {
+        for (const node of label.childNodes) {
+            if (node.nodeType !== Node.TEXT_NODE) continue;
+            for (const word of node.data.matchAll(/\S+/g)) {
+                const range = new Range();
+                range.setStart(node, word.index);
+                range.setEnd(node, word.index + word[0].length);
+                if (range.getClientRects().length > 1)
+                    problems.push("split label: " + word[0]);
+            }
+        }
     }
     for (const e of document.querySelectorAll(
         "a,button,textarea,summary,input,select,h1,h2,h3,.status,.metric,article"
@@ -150,6 +180,47 @@ MEASURE = r"""() => {
     }
     return problems;
 }"""
+
+
+def check_rule_editor(page):
+    """Check the intermediate states a click exposes before opening other panels."""
+    card = page.locator(".rule.saved").first
+    edit = card.locator(".rule-code > summary")
+    remove = card.locator(".remove > summary")
+    confirm = card.get_by_role("button", name="Confirm removal")
+    editor = card.get_by_role("textbox", name="Rule JSON")
+    edit.click()
+    issues = page.evaluate(MEASURE)
+    if not editor.is_visible() or not remove.is_visible() or confirm.is_visible():
+        return issues + ["Edit rule must show the JSON and keep confirmation closed"]
+    saved = editor.input_value()
+    if not {"when", "then"} <= json.loads(saved).keys():
+        issues.append("missing saved rule")
+    remove.click()
+    issues.extend(page.evaluate(MEASURE))
+    if not confirm.is_visible():
+        issues.append("Remove rule did not show a confirmation")
+    remove.press("Enter")
+    if confirm.is_visible() or editor.input_value() != saved:
+        issues.append("closing removal changed the editor")
+    edit.press("Enter")
+    if editor.is_visible():
+        issues.append("editor did not close")
+    return issues
+
+
+def check_compact_layout(browser, samples):
+    # A 320px screen at 125% zoom has 256 CSS pixels left for the navigation
+    # and actions. Exercise that breakpoint even on a desktop CI worker.
+    page = browser.new_page(java_script_enabled=False, offline=True, reduced_motion="reduce",
+                            viewport={"width": 256, "height": 640})
+    for name in ("home", "rules", "paused"):
+        page.set_content(samples[name])
+        issues = page.evaluate(MEASURE)
+        if name != "home":
+            issues.extend(check_rule_editor(page))
+        assert not issues, (name, 256, issues[:5])
+    page.close()
 
 
 def check_support_download(browser, samples):
@@ -210,7 +281,7 @@ def main():
     args = parser.parse_args()
     samples = {f.stem: f.read_text(encoding="utf-8") for f in sorted(SAMPLES.glob("*.html"))}
     if not {"home", "rules", "mesh", "mesh-split", "mesh-many", "mesh-live",
-            "mesh-paused", "pair", "events", "device", "settings", "invite-created",
+            "mesh-paused", "pair", "events", "many-event-filters", "device", "settings", "invite-created",
             "support-report", "support-partial", "setup-usb", "setup-ready",
             "waiting-usb", "waiting-access", "waiting-tun", "waiting-multiple", "recovery",
             "install-sign-in", "install-choose", "install-import", "install-review", "install-finish",
@@ -225,6 +296,7 @@ def main():
     with sync_playwright() as pw:
         browser = getattr(pw, args.browser).launch(executable_path=args.chromium)
         check_support_download(browser, samples)
+        check_compact_layout(browser, samples)
         for theme in ("light", "dark"):
             page = browser.new_page(java_script_enabled=False, color_scheme=theme,
                                     reduced_motion="reduce", offline=True)
@@ -244,8 +316,21 @@ def main():
                                 or access.locator("input[name=listen]:checked").get_attribute("value") != "all"
                                 or access.locator("input[name=port]").input_value() != "5580"):
                             issues.append("unexpected dashboard access defaults")
-                    if name == "pair" and page.locator('input[name="code"][type="password"]').count() != 1:
-                        issues.append("unmasked pairing field")
+                    if name == "pair":
+                        if page.locator('input[name="code"][type="password"]').count() != 1:
+                            issues.append("unmasked pairing field")
+                        for selector in (".setup-help > summary", ".setup-photo > summary"):
+                            page.locator(selector).click()
+                            issues.extend(page.evaluate(MEASURE))
+                        photo = page.locator(".setup-photo button").bounding_box()
+                        scan = page.locator('form[action="/pair/scan"] small').bounding_box()
+                        if not photo or not scan or scan["y"] - photo["y"] - photo["height"] < 12:
+                            issues.append("photo and scan controls run together")
+                    if name == "setup-ready" and not page.locator('.usb-guide .primary[href$="#quick-install"]').count():
+                        issues.append("detected radio must lead to installation")
+                    if name in ("settings", "automatic-on", "automatic-off", "demo-settings"):
+                        if not page.locator(".heading .summary:visible").filter(has_text="MatterScout v").count():
+                            issues.append("missing running version")
                     if name == "install-choose":
                         for option in ("Start a new gateway", "Import backup"):
                             page.get_by_text(option, exact=True).click()
@@ -296,7 +381,7 @@ def main():
                         or page.locator('a[href="/settings#agents"]').count() != 1
                     ):
                         issues.append("missing server URL, example key or return link")
-                    if name in {"rules", "paused", "many-rules", "notification-rules", "closet-rules"}:
+                    if name in {"rules", "paused", "many-rules", "notification-rules", "closet-rules", "demo-rules"}:
                         total = 5 if name == "closet-rules" else 3
                         if (page.locator(".rule.saved .rule-code > summary:visible").count() != total
                                 or page.locator("textarea:visible").count() != 0
@@ -304,14 +389,24 @@ def main():
                             issues.append("expected folded rule editors with visible toggles")
                         if args.screenshots:
                             page.screenshot(path=args.screenshots / f"{name}-folded-{width}-{theme}.png", full_page=True)
+                        if name == "rules":
+                            issues.extend(check_rule_editor(page))
+                        page.evaluate("""() => {
+                            for (const editor of document.querySelectorAll('.rule-code')) editor.open = true;
+                        }""")
+                        issues.extend(page.evaluate(MEASURE))
+                        if (page.locator(".rule.saved textarea:visible").count() != total
+                                or page.locator(".rule.saved .remove > summary:visible").count() != total
+                                or page.locator(".rule.saved .remove button:visible").count()):
+                            issues.append("saved JSON and removal must be directly accessible")
                         page.evaluate("""() => {
                             for (const el of document.querySelectorAll(
-                              '.rule-code,.new-rule,.advanced-rule,.rule-reference,.rule-samples,.rule-devices details:first-child')) {
+                              '.remove,.new-rule,.advanced-rule,.rule-reference,.rule-samples,.rule-devices details:first-child')) {
                                 el.open = true;
                             }
                         }""")
                         issues.extend(page.evaluate(MEASURE))
-                        if (page.locator(".rule.saved textarea:visible").count() != total
+                        if (page.locator(".rule.saved .remove button:visible").count() != total
                                 or page.locator(".rule.saved .json-form input[name=catalog]").count() != total
                                 or page.locator(".new-rule .rule-choice select[name=event]:visible").count() != 1
                                 or page.get_by_role("button", name="Check syntax", exact=True).count() != total + 1):
@@ -324,6 +419,9 @@ def main():
                                     or body[0]["when"]["button"] != "ON" or body[1]["when"]["button"] != "OFF"
                                     or body[2]["then"]["off_after_clear_seconds"] != 90):
                                 issues.append("incorrect closet JSON")
+                    elif name not in {"pair", "install-choose"} and "<details" in html:
+                        page.evaluate("() => { for (const panel of document.querySelectorAll('details')) panel.open = true }")
+                        issues.extend(page.evaluate(MEASURE))
                     if issues:
                         print(theme, width, name, issues[:5], flush=True)
                         failures += 1

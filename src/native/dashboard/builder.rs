@@ -85,7 +85,7 @@ pub(super) fn choose(
         };
         // Keep the full selector on the individual editor. Repeating it for
         // every saved rule makes the page grow with rules × events.
-        write!(html, r#"<form class="rule-choice" action="/rules/compose" method="post">{hidden}<input type="hidden" name="event" value="{index}"><button class="primary">Edit event or actions</button></form>"#).unwrap();
+        write!(html, r#"<form action="/rules/compose" method="post">{hidden}<input type="hidden" name="event" value="{index}"><button>Edit with form</button></form>"#).unwrap();
         return;
     }
     let can_switch = directory.power_outputs().next().is_some();
@@ -590,10 +590,7 @@ mod tests {
         let data = demo_home();
         let html = render(Page::Rules, &data, "token", None, None);
         assert_eq!(html.matches(r#"<select name="event""#).count(), 1);
-        assert_eq!(
-            html.matches("Edit event or actions").count(),
-            data.rules.len()
-        );
+        assert_eq!(html.matches("Edit with form").count(), data.rules.len());
         let directory = Directory::new(&data.cards);
         let form = edit(&data, &directory, data.rules[2].rule.trigger());
         let editor = Editor::new(&data, &directory, &form, "token").unwrap();

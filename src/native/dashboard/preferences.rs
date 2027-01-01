@@ -179,7 +179,7 @@ fn destination(html: &mut String, data: &Snapshot, csrf: &str, channel: Channel)
             } else {
                 (
                     "Use an incoming webhook for the channel you want to notify.",
-                    "https://hooks.slack.com/services/…",
+                    "Paste webhook URL",
                     " required",
                 )
             };
@@ -216,7 +216,7 @@ fn destination(html: &mut String, data: &Snapshot, csrf: &str, channel: Channel)
         .unwrap();
         hidden(html, csrf, view.revision);
         if view.active() {
-            write!(html,r#"<button class="refresh" name="operation" value="test">{} {}</button><button name="operation" value="pause">Pause</button>"#,icon("bell"), if channel==Channel::Slack {"Send test"} else {"Run test"}).unwrap();
+            write!(html,r#"<button class="refresh" name="operation" value="test">{} {}</button><button class="refresh" name="operation" value="pause">Pause</button>"#,icon("bell"), if channel==Channel::Slack {"Send test"} else {"Run test"}).unwrap();
         } else {
             html.push_str(
                 r#"<button class="refresh" name="operation" value="resume">Resume</button>"#,
@@ -240,7 +240,7 @@ pub(super) fn render(
 ) {
     appearance(html, data, csrf);
     if data.demo {
-        html.push_str(r#"<section><div class="heading"><h2>Demo settings</h2></div><p class="quiet">Pairing, notifications and agent access are available on an installed gateway. The demo has no connection to your home.</p><a href="/setup">Set up your gateway</a></section>"#);
+        write!(html,r#"<section><div class="heading"><h2>Demo settings</h2><span class="summary">MatterScout v{}</span></div><p class="quiet">Pairing, notifications and agent access are available on an installed gateway. The demo has no connection to your home.</p><a class="refresh" href="/setup">Set up your gateway</a></section>"#, crate::native::updates::CURRENT).unwrap();
         return;
     }
     let (access_issue, notice) = match notice {

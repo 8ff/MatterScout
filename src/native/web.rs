@@ -505,7 +505,8 @@ where
                 refresh_paused,
             } => {
                 let mut snapshot = snapshot();
-                if let Page::Device(id) | Page::DeviceEvents(id) = section
+                if let Page::Device(id) | Page::DeviceEvents(id) | Page::EventFilters(Some(id)) =
+                    section
                     && snapshot.card(id).is_none()
                 {
                     return response("404 Not Found", "", "");
@@ -1223,11 +1224,22 @@ fn page(path: &str) -> Parsed<Request> {
             Page::Device(decimal(id).map_err(|_| "404 Not Found")?)
         }
     };
-    let refresh_paused = query == "refresh=paused";
+    let mut refresh_paused = query == "refresh=paused";
     let notice = match (section, query) {
         (_, "") => None,
         (Page::Mesh, "refresh=live") => {
             section = Page::LiveMesh;
+            None
+        }
+        (
+            Page::Events | Page::DeviceEvents(_),
+            "filter=choose" | "filter=choose&refresh=paused",
+        ) => {
+            refresh_paused = query == "filter=choose&refresh=paused";
+            section = Page::EventFilters(match section {
+                Page::DeviceEvents(id) => Some(id),
+                _ => None,
+            });
             None
         }
         (Page::Devices | Page::Events | Page::DeviceEvents(_) | Page::Mesh, _)
@@ -1514,6 +1526,12 @@ mod tests {
             ("/mesh", Page::Mesh, false),
             ("/mesh?refresh=live", Page::LiveMesh, false),
             ("/mesh?refresh=paused", Page::Mesh, true),
+            ("/events?filter=choose", Page::EventFilters(None), false),
+            (
+                "/events/4?filter=choose&refresh=paused",
+                Page::EventFilters(Some(4)),
+                true,
+            ),
         ] {
             assert_eq!(
                 block_on(read_request(&mut get(path), TOKEN)),
@@ -1530,6 +1548,10 @@ mod tests {
             "/?refresh=paused&result=updated",
             "/?result=updated&refresh=paused",
             "/events?refresh=paused&refresh=paused",
+            "/events?filter=choose&refresh=live",
+            "/events/4?filter=choose&filter=choose",
+            "/events?filter=other",
+            "/mesh?filter=choose",
             "/events/4?refresh=paused?",
             "/events/4/5?refresh=paused",
             "/events/?refresh=paused",
@@ -1591,8 +1613,26 @@ mod tests {
                 let (headers, _) = live.split_once("\r\n\r\n").unwrap();
                 assert!(headers.lines().any(|line| line == expected), "{path}");
             }
-            let unknown = server.handle(&mut get("/events/8?refresh=paused")).await;
-            assert!(unknown.starts_with("HTTP/1.1 404 Not Found"));
+            for path in ["/events", "/events/4"] {
+                for (mode, query) in [("", ""), ("&refresh=paused", "?refresh=paused")] {
+                    let picker = server
+                        .handle(&mut get(&format!("{path}?filter=choose{mode}")))
+                        .await;
+                    let (headers, body) = picker.split_once("\r\n\r\n").unwrap();
+                    assert!(headers.starts_with("HTTP/1.1 200 OK"));
+                    assert!(!headers.contains("Refresh:"));
+                    assert!(body.contains(&format!("href=\"/events/4{query}\"")));
+                    assert!(body.contains(&format!("href=\"{path}{query}\">Back to events")));
+                }
+            }
+            for query in [
+                "refresh=paused",
+                "filter=choose",
+                "filter=choose&refresh=paused",
+            ] {
+                let unknown = server.handle(&mut get(&format!("/events/8?{query}"))).await;
+                assert!(unknown.starts_with("HTTP/1.1 404 Not Found"));
+            }
         })
     }
 

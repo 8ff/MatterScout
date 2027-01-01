@@ -11,10 +11,10 @@
   color:var(--accent);background:var(--tint);margin-right:.25rem
 }
 .backup-form button,.transfer-sheet .primary{width:fit-content;max-width:100%;white-space:normal}
-.backup-form label.ack{display:flex;align-items:flex-start;gap:.65rem;font-weight:500}
+.backup-form label.ack{display:flex;align-items:center;gap:.65rem;min-height:2.75rem;margin:0;font-weight:500;cursor:pointer}
 .backup-form .ack input:is([type=checkbox],[type=radio]){
   flex:0 0 1.25rem;width:1.25rem;height:1.25rem;min-height:1.25rem;
-  margin:.14rem 0 0;padding:0;accent-color:var(--accent)
+  margin:0;padding:0;accent-color:var(--accent)
 }
 .backup-form .ack span{min-width:0;flex:1}
 .setup-choice{border:1px solid var(--control);border-radius:.6rem;margin-top:.55rem;min-width:0}
@@ -26,6 +26,8 @@
 .setup-choice>summary:hover{background:var(--tint);border-radius:.6rem}
 .setup-choice[open]>summary{margin-bottom:.2rem}
 .transfer-sheet .verified{color:var(--ok);font-weight:650}
+.transfer-sheet .access-body>a:not(.primary){display:flex;align-items:center;min-height:2.75rem;width:fit-content}
+.transfer-sheet .access-body form button{white-space:normal}
 @media(min-width:46rem){.backup-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:26rem){
   .transfer-sheet{--inset:.875rem}

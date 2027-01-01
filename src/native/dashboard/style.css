@@ -18,6 +18,7 @@ code,textarea,pre{font-family:var(--mono);tab-size:2}
 a{color:var(--accent);font-weight:600;text-decoration:none;text-underline-offset:.22em}
 a:hover{text-decoration:underline}
 button,summary,input::file-selector-button{cursor:pointer}
+summary{scroll-margin-block:.5rem min(8rem,25vh)}
 button,input,textarea{font:inherit;color:inherit}
 button,.primary,.refresh{
   display:inline-flex;justify-content:center;align-items:center;gap:.45rem;min-height:2.75rem;
@@ -150,4 +151,7 @@ label input{display:block;margin-top:.4rem;font-weight:400;text-overflow:ellipsi
   .primary.add{padding-inline:.55rem;font-size:.875rem}
   .primary.add svg{display:none}
   .heading{flex-wrap:wrap}
+}
+@media(max-width:19.5rem){
+  button,.primary,.refresh{max-width:100%;white-space:normal}
 }

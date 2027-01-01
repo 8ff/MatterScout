@@ -94,7 +94,7 @@ pub(in crate::native) fn render(
 <p>Import restores browser and agent access as of the backup date. Expired access stays expired. Saved notification scripts can run with gateway permissions.</p>
 <label class="ack"><input type="checkbox" required name="confirm" value="restore"><span>I trust this backup and the old gateway is stopped.</span></label>
 <button class="primary">Import backup</button></form>
-<form method="post" action="/setup/cancel"><button>Choose another file</button>{token}</form>"#,escape(revision),escape(report)).unwrap();
+<form method="post" action="/setup/cancel"><button class="refresh">Choose another file</button>{token}</form>"#,escape(revision),escape(report)).unwrap();
         }
         Step::Finished { restored, managed } => {
             if restored {

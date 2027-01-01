@@ -67,7 +67,9 @@
 .rule-toggle svg{fill:currentColor;stroke-width:1}
 .json-actions svg{stroke-width:2.3}
 .rule-body{margin-top:1.1rem;padding-top:.95rem;border-top:1px solid var(--line)}
-.rule-body>small{margin-bottom:.65rem}
+.rule-editor-head{display:flex;align-items:center;justify-content:space-between;gap:.45rem 1rem;flex-wrap:wrap;margin-bottom:.75rem}
+.rule-editor-head button{border-color:var(--control);color:var(--accent);padding:.5rem .75rem;font-size:.92rem}
+.rule-editor-head .hint{margin:0}
 .composer .hint{margin:.4rem 0 .9rem}
 .rule pre,.json-form textarea,.rule-reference pre{
   display:block;width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;
@@ -82,12 +84,12 @@
 .json-form textarea:focus{outline:2px solid var(--accent);outline-offset:3px;box-shadow:var(--primary-glow)}
 .json-actions{justify-content:flex-end;gap:.6rem}
 .json-actions .primary{min-width:6rem}
-.remove{font-size:.92rem;width:fit-content;margin-top:-2.8rem;max-width:calc(100% - 18rem)}
+.remove{font-size:.92rem;border-top:1px solid var(--line);margin-top:1rem;padding-top:.5rem}
 .remove summary,.rule-reference summary{width:fit-content;gap:.55rem;min-height:2.8rem;color:var(--muted);font-weight:550}
 .remove summary::after,.rule-reference summary::after,.rule-code>summary::after{content:"";flex:none;width:.38rem;height:.38rem;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:translateY(-.1rem) rotate(45deg)}
 .remove[open]>summary::after,.rule-reference[open]>summary::after,.rule-reference details[open]>summary::after,.rule-code[open]>summary::after{transform:translateY(.12rem) rotate(225deg)}
 .remove summary:hover,.remove[open] summary,.remove button{color:var(--warn)}
-.remove form{display:flex;gap:.55rem 1rem;flex-wrap:wrap;align-items:center}
+.remove form{display:flex;gap:.55rem 1rem;flex-wrap:wrap;align-items:center;margin-top:.55rem}
 .remove button{padding:.55rem .75rem;background:var(--warn-tint);font-size:.9rem;white-space:normal}
 .remove button:hover{outline:1px solid currentColor}
 .check-result{gap:.9rem;padding:.9rem 1.15rem;margin:0 0 1rem;border-radius:.85rem;font-size:.95rem;font-weight:550;line-height:1.5}
@@ -160,7 +162,6 @@ section:not(.rule-page):has(>.rule-reference){position:relative;max-width:58rem;
   .json-form textarea,.rule pre,.rule-reference pre{padding:.8rem .62rem}
   .json-actions button[name=check]{padding:.5rem .6rem}
   .json-actions .primary{min-width:4.55rem}
-  .remove{margin:.4rem 0 -.35rem;max-width:100%}
   .rule-guide{padding:.85rem .95rem .6rem}
   .rule-fragments li{grid-template-columns:minmax(0,1fr);gap:.25rem}
 }
@@ -172,6 +173,23 @@ section:not(.rule-page):has(>.rule-reference){position:relative;max-width:58rem;
   .rule-code>summary{width:7.6rem}
   .rule-toggle button svg,.rule-code>summary svg,.json-actions button[name=check] svg{display:none}
 }
+/* Keep both actions reachable when larger text leaves little space. */
+@media(max-width:19.5rem){
+  .rule-page .heading{padding-right:0}
+  .new-rule>summary{position:static;width:100%;margin-bottom:1rem}
+  .rule.saved{grid-template-columns:minmax(0,1fr) 43%;column-gap:0}
+  .rule-code>summary{width:53%;padding-inline:.3rem;gap:.28rem;white-space:normal}
+  .rule-toggle{width:100%}
+  .rule-toggle button{padding-inline:.25rem;white-space:normal}
+  .json-actions{flex-wrap:wrap}
+  .json-actions button[name=check]{flex-shrink:1}
+  .rule button{white-space:normal}
+}
+@media(max-width:15rem){
+  .rule{--pad:.6rem}
+  .rule-top .icon,.rule-code>summary::after{display:none}
+  .rule-code>summary,.rule-toggle button{padding-inline:.08rem}
+}
 @supports not (field-sizing:content){
   @media(max-width:35rem){.json-form textarea{min-height:12rem}}
 }
@@ -180,7 +198,7 @@ section:not(.rule-page):has(>.rule-reference){position:relative;max-width:58rem;
 .rule-choice label{display:grid;gap:.5rem;font-weight:600;min-width:0}
 .rule-choice select{
   font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--control);
-  min-width:0;width:100%;max-width:100%;min-height:2.9rem;border-radius:.47rem;padding:.55rem
+  min-width:0;width:100%;max-width:100%;min-height:2.9rem;border-radius:.47rem;padding:.55rem;text-overflow:ellipsis
 }
 .rule-choice select:focus{outline:2px solid var(--accent);outline-offset:3px}
 .rule-choice fieldset{min-width:0;display:flex;align-items:center;gap:.65rem 1.15rem;flex-wrap:wrap;padding:.8rem;border:1px solid var(--control);border-radius:.47rem}

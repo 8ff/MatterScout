@@ -36,7 +36,7 @@ Browser sessions last up to 30 days across gateway restarts. Use the same addres
 
 ## Check gateway health
 
-**Settings → Gateway → Check gateway health** shows the version, Thread status, Bluetooth availability and Thread service registrations. A registration can outlast a connection. Check [device status](#understand-device-status) for current reports.
+In **Settings**, the running version appears beside **Gateway**. Choose **Check gateway health** to see the version, Thread status, Bluetooth availability and Thread service registrations. A registration can outlast a connection. Check [device status](#understand-device-status) for current reports.
 
 - On the managed systemd service or a standalone binary installed by `get.sh`, **Check for updates** contacts GitHub and lets you review the release before [installing it](operations.md#update-an-installation).
 - On a managed service, **Enable automatic updates** installs stable releases and restarts the gateway when needed. Choose **Disable automatic updates** to stop [scheduled checks](operations.md#automatic-updates).
@@ -112,7 +112,7 @@ For an unconfirmed change, use **Details → Read now** before retrying. If you 
 
 ## Watch events
 
-Filter **Events** by device to identify a button or check a sensor. Choose **All devices** to see a rule’s trigger and the resulting power report together.
+In **Events**, select a device to identify a button or check a sensor. If you have more than four devices, open **Filter events** first. The device list stays open until you choose a device or go back. Select **All devices** to see a rule’s trigger and the resulting power report together.
 
 - **Events** refreshes every three seconds. The gateway keeps the latest 64 changes across all devices in memory until it restarts. A connected remote may show **No press yet**.
 - **Devices** refreshes every 12 seconds and shows up to eight recent changes. **Pause refresh** holds the page still until you choose **Resume refresh**. The gateway keeps processing reports.

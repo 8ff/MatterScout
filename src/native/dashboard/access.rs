@@ -65,7 +65,7 @@ pub(in crate::native) fn login(
     };
     write!(html, r#"<label for="login-code">Sign-in code</label>
 <input id="login-code" name="code" type="text" autocomplete="one-time-code" spellcheck="false" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" required{invalid}>
-<small id="code-help">The code expires in 10 minutes. You can also get one from Settings → Browsers in a signed-in browser.</small>
+<small id="code-help">The code expires in 10 minutes. You can also get one from Settings → Access → Browsers in a signed-in browser.</small>
 <button class="primary">Sign in {}</button>
 <small>This browser will stay signed in for 30 days.</small>
 </form></article></main></body></html>"#, icon("arrow")).unwrap();
@@ -93,10 +93,10 @@ pub(super) fn settings(html: &mut String, csrf: &str, data: &Snapshot, notice: O
     let room = access.agents.len() < auth::LIMIT;
     write!(html,r#"<details class="agent-options"><summary>Browsers · {} signed in</summary>
 <div class="agent-intro"><form method="post" action="/auth/browser" class="backup-form">{token}
-<p>Sign in another browser you trust. Issuing a new code cancels the previous one.</p><button>Get a sign-in code</button></form>
+<p>Sign in another browser you trust. Issuing a new code cancels the previous one.</p><button class="refresh">Get a sign-in code</button></form>
 <form method="post" action="/auth/logout-all" class="backup-form">{token}
 <label class="ack"><input type="checkbox" name="confirm" value="all" required><span>Sign out this browser too and cancel pending codes.</span></label>
-<button>Sign out all browsers</button></form></div></details>"#,access.browsers).unwrap();
+<button class="destructive">Sign out all browsers</button></form></div></details>"#,access.browsers).unwrap();
     write!(html, r#"<article class="agent-panel"><div class="agent-intro">
 <div><h3>Invite an agent</h3>
 <p class="quiet">Send a trusted local agent one link and your request. It can see devices and create, edit or delete rules. For rule access alone, use an agent without terminal or file access to the gateway.</p>
@@ -126,7 +126,7 @@ pub(super) fn settings(html: &mut String, csrf: &str, data: &Snapshot, notice: O
 {token}<input type="hidden" name="revision" value="{}">
 <label for="agent-name">Agent name <span>(optional)</span></label>
 <div class="row"><input id="agent-name" name="name" maxlength="48" autocomplete="off" placeholder="e.g. Laptop">
-<button>{} Create key</button></div></form>"#, access.revision, icon("plus")).unwrap();
+<button class="refresh">{} Create key</button></div></form>"#, access.revision, icon("plus")).unwrap();
     }
     html.push_str("</div></details>");
     if room {
@@ -135,7 +135,7 @@ pub(super) fn settings(html: &mut String, csrf: &str, data: &Snapshot, notice: O
 <p>Only use a dedicated random key for this gateway. Its holder can read your devices and change your rules.</p>
 <label>Agent name<input name="name" maxlength="48" autocomplete="off"></label>
 <label>Gateway key<input name="key" type="password" autocomplete="off" minlength="32" maxlength="128" required></label>
-<button>Add key</button></form></details>"#,access.revision).unwrap();
+<button class="refresh">Add key</button></form></details>"#,access.revision).unwrap();
     }
     if !access.agents.is_empty() {
         html.push_str(r##"<div class="agent-list-title"><h3>Agents and invites</h3><a class="refresh" href="/settings/access">Refresh</a></div>

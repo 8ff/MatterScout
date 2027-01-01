@@ -80,7 +80,7 @@ fn setup_form(html: &mut String, token: &str) {
 <form class="edit setup-manual" method="post" action="/pair" autocomplete="off">
 <input type="hidden" name="csrf" value="{token}">
 <label for="code">Matter setup code or QR text</label>
-<input id="code" name="code" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required maxlength="1024" placeholder="Type code or paste MT: text" aria-describedby="format">
+<input id="code" name="code" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" required maxlength="1024" placeholder="Code or QR text" aria-describedby="format">
 <small id="format">Your code is hidden. Numbers can include spaces and dashes. Keep all MT: punctuation.</small>
 <div class="row"><button class="primary">Start pairing {}</button><a href="/">Cancel</a></div>
 </form>
@@ -97,7 +97,7 @@ fn setup_form(html: &mut String, token: &str) {
 </form></details>
 <form class="edit" method="post" action="/pair/scan"><input type="hidden" name="csrf" value="{token}">
 <small>Not sure whether the device is in pairing mode? Listen for nearby Matter devices over Bluetooth for 10 seconds.</small>
-<div class="row"><button>Scan nearby devices</button></div></form></div></article>
+<div class="row"><button class="refresh">Scan nearby devices</button></div></form></div></article>
 <p class="setup-note">MatterScout uses Bluetooth for setup and Thread for control. Wi-Fi-only devices are unsupported. Setup codes stay out of URLs, device names and gateway logs.</p>"#,
         icon("arrow")
     )

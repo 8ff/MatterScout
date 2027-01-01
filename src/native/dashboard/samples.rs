@@ -744,6 +744,7 @@ fn dashboard_samples() {
     }
     page("many", Page::Devices, &many);
     page("many-events", Page::Events, &many);
+    page("many-event-filters", Page::EventFilters(None), &many);
     page("many-rules", Page::Rules, &many);
     for (name, kind) in [
         ("empty", Page::Devices),
@@ -803,14 +804,32 @@ fn pausing_a_filtered_list_keeps_the_filter_and_uses_relative_times() {
     let page = render(Page::DeviceEvents(3), &data, "demo", None, None);
     assert!(page.contains("Resume refresh"));
     assert!(page.contains("href=\"/events/3\" title=\"Resume refresh\""));
-    assert!(page.contains("href=\"/events/3?refresh=paused\" aria-current"));
-    assert!(page.contains("href=\"/events/5?refresh=paused\""));
+    assert!(page.contains("href=\"/events/3?filter=choose&amp;refresh=paused\""));
     assert_eq!(page.matches("<time datetime=").count(), 2);
-    assert_eq!(page.matches("aria-current=\"page\"").count(), 2);
     assert!(!page.contains("Turned on") && page.contains("Button 1 pressed twice"));
+    let picker = render(Page::EventFilters(Some(3)), &data, "demo", None, None);
+    assert!(picker.contains("href=\"/events/3?refresh=paused\" aria-current"));
+    assert!(picker.contains("href=\"/events/3?refresh=paused\">Back to events"));
+    assert!(picker.contains("href=\"/events/5?refresh=paused\""));
+    assert_eq!(picker.matches("aria-current=\"page\"").count(), 2);
     data.cards[1].paths.push(Path::Power(2));
     let page = render(Page::Events, &data, "demo", None, None);
     assert!(page.contains("Turned on · Endpoint 1"));
+}
+
+#[test]
+fn large_event_lists_offer_a_picker_and_small_lists_keep_inline_links() {
+    let mut data = sample();
+    let page = render(Page::Events, &data, "demo", None, None);
+    assert!(page.contains("href=\"/events?filter=choose\""));
+    let picker = render(Page::EventFilters(None), &data, "demo", None, None);
+    assert!(picker.contains("href=\"/events\" aria-current=\"page\">All devices"));
+    assert!(picker.contains("href=\"/events/7\""));
+    assert!(!picker.contains("refresh=paused"));
+    data.cards.truncate(4);
+    let page = render(Page::Events, &data, "demo", None, None);
+    assert!(!page.contains("filter=choose"));
+    assert!(page.contains("href=\"/events/3\""));
 }
 
 #[test]

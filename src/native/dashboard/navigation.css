@@ -23,3 +23,9 @@
 @media(max-width:23.5rem){
   .bar nav a{padding-inline:0}
 }
+@media(max-width:19.5rem){
+  .bar nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0 .2rem}
+  .bar nav a{grid-column:span 2;white-space:normal;text-align:center}
+  .bar nav a:nth-last-child(-n+2){grid-column:span 3}
+  .bar .primary.add{flex:1 0 auto}
+}

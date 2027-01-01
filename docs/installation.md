@@ -48,7 +48,7 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 ```bash
 (
   set -eu
-  version=0.1.6
+  version=0.1.7
   release="https://github.com/8ff/MatterScout/releases/download/v$version"
   file="matterscout-$version-linux-$(dpkg --print-architecture).run"
   mkdir "matterscout-$version"
@@ -59,18 +59,18 @@ Download the matching `.run` file and `SHA256SUMS` from [GitHub Releases](https:
 )
 ```
 
-Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.6`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
+Continue only if the file reports `OK`. Change into the download directory with `cd matterscout-0.1.7`. To verify the [build attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations), use a current GitHub CLI signed in to GitHub.
 
 ```bash
-gh attestation verify "matterscout-0.1.6-linux-$(dpkg --print-architecture).run" \
-  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.6 \
+gh attestation verify "matterscout-0.1.7-linux-$(dpkg --print-architecture).run" \
+  --repo 8ff/MatterScout --source-ref refs/tags/v0.1.7 \
   --signer-workflow 8ff/MatterScout/.github/workflows/release.yml
 ```
 
 Run the verified installer without `sudo`, then [complete setup](#finish-setup-in-your-browser).
 
 ```bash
-bash "matterscout-0.1.6-linux-$(dpkg --print-architecture).run"
+bash "matterscout-0.1.7-linux-$(dpkg --print-architecture).run"
 ```
 
 To build the managed package locally, run `bash install.sh` from a source checkout. This uses Podman to compile the locked Rust dependencies. Both installers fetch the pinned router image if needed. The packaged installer prepares the application without network access inside the build container.
@@ -114,7 +114,7 @@ A standalone binary or container serves [the dashboard](http://127.0.0.1:5580/) 
 docker run --rm --pull=always --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 ghcr.io/8ff/matterscout:latest
 ```
 
-[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.6`. For real devices, use the [managed gateway](#quick-install).
+[Open the demo](http://127.0.0.1:5580/demo). For Podman, replace `docker run` with `podman run --network=slirp4netns`. You can pin the [image](https://github.com/8ff/MatterScout/pkgs/container/matterscout) to `:0.1.7`. For real devices, use the [managed gateway](#quick-install).
 
 ### Standalone binary
 
@@ -135,10 +135,10 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.6-linux-arm64.tar.gz
+  file=matterscout-0.1.7-linux-arm64.tar.gz
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   tar -xzf "$file"
-  ./matterscout-0.1.6-linux-arm64/matter-gw
+  ./matterscout-0.1.7-linux-arm64/matter-gw
 )
 ```
 
@@ -147,7 +147,7 @@ Transfer the matching archive and `SHA256SUMS` from [Releases](https://github.co
 ```sh
 (
   set -eu
-  file=matterscout-0.1.6-linux-arm64.oci
+  file=matterscout-0.1.7-linux-arm64.oci
   grep -F "  $file" SHA256SUMS | sha256sum --check --strict -
   podman run --network=slirp4netns --rm --read-only --cap-drop ALL -p 127.0.0.1:5580:5580 "oci-archive:$PWD/$file"
 )

@@ -144,7 +144,18 @@ jobs:
           fi
           docs="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
           notes=(--generate-notes)
-          if [[ $tag == v0.1.6 ]]; then
+          if [[ $tag == v0.1.7 ]]; then
+            notes=()
+            cat > ../notes.md <<EOF
+          **Edit rule** now opens the saved JSON in one click. Choose **Edit with form** to change the event or actions using menus.
+
+          **Remove rule** has its own row below the editor. This fixes an overlap that could block clicks on larger screens. You still have to confirm before a rule is deleted.
+
+          **Filter events** now keeps the device list open while you choose. The dashboard also improves navigation at larger text sizes, separates photo pairing from Bluetooth scanning, and shows the running version beside **Gateway** in Settings.
+
+          [Editing rules]($docs/docs/rules.md#edit-pause-or-resolve-a-conflict) · [Updating MatterScout]($docs/docs/operations.md#update-an-installation)
+          EOF
+          elif [[ $tag == v0.1.6 ]]; then
             notes=()
             cat > ../notes.md <<EOF
           **Open the dashboard directly from a phone or computer on your network.** After setup, visit \`http://<gateway-ip>:5580/\` using your gateway’s IPv4 address. Sign-in is still required.

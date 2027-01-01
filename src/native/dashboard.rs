@@ -44,6 +44,7 @@ pub(super) enum Page {
     Rules,
     Events,
     DeviceEvents(u64),
+    EventFilters(Option<u64>),
     Pair,
     Progress,
     Settings,
@@ -483,6 +484,8 @@ fn radio_page(theme: Theme, status: crate::stack::Setup, waiting: bool) -> Strin
     } else if waiting {
         write!(html, r#"<p>MatterScout will retry automatically. If this page stops responding while the gateway starts, refresh in a minute.</p>
 <a class="primary" href="/">{} Check again</a>"#,icon("refresh")).unwrap();
+    } else if status == Setup::Detected {
+        write!(html, r#"<div class="usb-actions"><a class="primary" href="https://github.com/8ff/MatterScout/blob/main/docs/installation.md#quick-install" rel="noreferrer">Open installation guide {}</a><a href="/demo">Try sample devices</a></div>"#,icon("arrow")).unwrap();
     } else {
         if crate::container::enabled() && status == Setup::Missing {
             html.push_str("<p>This container can only see USB devices shared with it. To use a real stick, run the gateway installer on the host.</p>");
@@ -492,7 +495,10 @@ fn radio_page(theme: Theme, status: crate::stack::Setup, waiting: bool) -> Strin
             r#"<small>Sample devices work without hardware. Changes are temporary.</small>"#,
         );
     }
-    html.push_str(r#"<a class="usb-link" href="https://github.com/8ff/MatterScout/blob/main/docs/installation.md#quick-install" rel="noreferrer">Installation and USB setup guide</a></div></article></main></body></html>"#);
+    if waiting || status != Setup::Detected {
+        html.push_str(r#"<a class="usb-link" href="https://github.com/8ff/MatterScout/blob/main/docs/installation.md#quick-install" rel="noreferrer">Installation and USB setup guide</a>"#);
+    }
+    html.push_str("</div></article></main></body></html>");
     html
 }
 
@@ -571,6 +577,7 @@ fn start(
         Page::Rules => ("Rules", &[RULES_STYLE]),
         Page::Settings => ("Settings", &[PREFERENCES, ACCESS_STYLE, migration::STYLE]),
         Page::Events | Page::DeviceEvents(_) => ("Events", &[EVENTS_STYLE]),
+        Page::EventFilters(_) => ("Filter events", &[EVENTS_STYLE]),
     };
     let mut html = if data.demo {
         let mut extra = styles.to_vec();
@@ -593,7 +600,8 @@ fn start(
     ] {
         let selected = if section == page
             || (page == Page::Mesh && section == Page::LiveMesh)
-            || (page == Page::Events && matches!(section, Page::DeviceEvents(_)))
+            || (page == Page::Events
+                && matches!(section, Page::DeviceEvents(_) | Page::EventFilters(_)))
             || (page == Page::Devices && matches!(section, Page::Device(_)))
         {
             r#" aria-current="page""#
@@ -721,6 +729,7 @@ pub(super) fn render(
         Page::Devices => home(&mut html, data, csrf),
         Page::Events => changes(&mut html, data, None, 64),
         Page::DeviceEvents(id) => changes(&mut html, data, Some(id), 64),
+        Page::EventFilters(filter) => events::choose_filter(&mut html, data, filter),
         Page::Device(node) => {
             if let Some(card) = data.card(node) {
                 details::device_page(&mut html, data, card, csrf);

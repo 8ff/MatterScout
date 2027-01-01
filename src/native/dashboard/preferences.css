@@ -1,4 +1,6 @@
 .appearance .heading,#notifications .heading{margin-bottom:.32rem}
+.heading{flex-wrap:wrap}
+.quiet+.refresh{margin-top:.8rem}
 #gateway .row{margin-bottom:.65rem;gap:.65rem}
 #gateway .automatic{gap:.7rem;max-width:42rem;margin:1.4rem 0}
 #gateway .automatic .heading{margin:0;min-height:0;gap:.55rem}
@@ -84,7 +86,7 @@
   .configure>small{min-height:0}
   .configure fieldset{margin-top:.7rem}
 }
-@media(max-width:43rem){
+@media(max-width:48rem){
   .palettes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .swatch{flex-direction:row;align-items:center}
   .swatch:first-of-type{grid-column:1/-1}
@@ -107,4 +109,8 @@
   .filter-options input[type=checkbox]{width:1rem;height:1rem}
   .scene{width:4.4rem}
   .palette-title{font-size:.9rem}
+}
+@media(max-width:15.5rem){
+  .scene{width:2.6rem}
+  .palette-title{padding-inline:.5rem}
 }

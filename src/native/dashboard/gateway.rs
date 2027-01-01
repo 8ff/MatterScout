@@ -21,7 +21,7 @@ pub(super) fn section(
     mode: anyhow::Result<crate::listen::Config>,
 ) {
     let token = escape(csrf);
-    write!(html,r#"<section id="gateway"><div class="heading"><h2>Gateway</h2><span class="quiet">v{VERSION}</span></div>
+    write!(html,r#"<section id="gateway"><div class="heading"><h2>Gateway</h2><span class="summary">MatterScout v{VERSION}</span></div>
 <div class="row"><form method="post" action="/gateway/status"><input name="csrf" type="hidden" value="{token}"><button class="refresh">Check gateway health</button></form>"#).unwrap();
     if policy.is_some() || (!crate::container::enabled() && crate::standalone()) {
         write!(html,r#"<form method="post" action="/gateway/check"><input name="csrf" type="hidden" value="{token}"><button class="refresh">Check for updates</button></form></div>
@@ -39,7 +39,7 @@ pub(super) fn section(
 <form class="backup-form" action="/gateway/stop" method="post"><input name="csrf" type="hidden" value="{token}">
 <p>First <a href="#backup">export a backup</a> in this browser. Stop within 15 minutes, before making more changes. This disables automatic startup and stops devices from responding to this gateway. You’ll need the terminal to start it again.</p>
 <label class="ack"><input type="checkbox" name="confirm" value="stop" required><span>I saved the backup and its passphrase and I’m ready to move the radio.</span></label>
-<button>Stop and disable this gateway</button></form></details>"##).unwrap();
+<button class="destructive">Stop and disable this gateway</button></form></details>"##).unwrap();
     }
     html.push_str("</section>");
 }

@@ -544,8 +544,12 @@ fn item(
         "Edit rule"
     };
     write!(html, r#"<details class="rule-code"><summary>{}{edit}<span class="sr"> for {title}</span></summary>
-<div class="rule-body"><small>{origin}</small>"#, icon("code")).unwrap();
+<div class="rule-body"><div class="rule-editor-head"><small>{origin}</small>"#, icon("code")).unwrap();
     let text = directory.pretty(record);
+    if !data.preview {
+        builder::choose(html, data, token, directory, Some(record));
+    }
+    html.push_str("</div>");
     if data.preview {
         write!(
             html,
@@ -554,10 +558,7 @@ fn item(
         )
         .unwrap();
     } else {
-        builder::choose(html, data, token, directory, Some(record));
-        html.push_str(r#"<details class="advanced-rule"><summary>Edit JSON</summary>"#);
         json_form(html, token, Some(&record.key()), &text, directory.version());
-        html.push_str("</details>");
         write!(
             html,
             r#"<details class="remove"><summary>Remove rule<span class="sr"> {title}</span></summary>
@@ -771,7 +772,11 @@ mod tests {
                 .count(),
             2
         );
-        assert_eq!(html.matches("Edit JSON").count(), 2);
+        // Only new rules need a separate disclosure for writing JSON.
+        assert_eq!(
+            html.matches(r#"<details class="advanced-rule">"#).count(),
+            1
+        );
         assert_eq!(
             html.matches(&format!(
                 r#"name="catalog" value="{}""#,

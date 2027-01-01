@@ -115,7 +115,8 @@ To announce a button press and switch a light with one rule, add `notify` to the
 
 ## Edit, pause or resolve a conflict
 
-- **Edit rule → Edit event or actions** reopens the form. Use **Change event** to switch triggers. Review the preview before saving. **Edit JSON** replaces the entire rule, including its name and notifications.
+- **Edit rule** opens the saved JSON. **Check syntax** previews your changes. **Save** replaces the entire rule, including its name and notifications.
+- **Edit with form** starts from the saved rule. Unsaved JSON edits won’t carry over. Use **Change event** to switch triggers, then **Preview rule** to review the result.
 - **Save** preserves the enabled or paused status. Changing a motion sensor, target or delay cancels the previous countdown.
 - **Pause** stops future actions and cancels affected timers. **Resume** waits for the next matching event. Neither switches power immediately.
 - **Delete a rule** with **Edit rule → Remove rule → Confirm removal**.

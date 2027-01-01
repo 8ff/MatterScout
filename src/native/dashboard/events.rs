@@ -23,6 +23,30 @@ pub(super) fn refresh(html: &mut String, path: &str, paused: bool, interval: u8)
       icon(symbol), if paused{"?refresh=paused"}else{""},icon("refresh")).unwrap();
 }
 
+fn event_path(filter: Option<u64>) -> String {
+    filter
+        .map(|id| format!("/events/{id}"))
+        .unwrap_or_else(|| "/events".into())
+}
+
+fn refresh_query(data: &Snapshot) -> &'static str {
+    if data.refresh_paused {
+        "?refresh=paused"
+    } else {
+        ""
+    }
+}
+
+// Give the device list its own page so a three-second refresh can't
+// interrupt the selection. Both choosing and going back keep the prior mode.
+pub(super) fn choose_filter(html: &mut String, data: &Snapshot, filter: Option<u64>) {
+    let path = event_path(filter);
+    let query = refresh_query(data);
+    write!(html, r#"<section class="event-picker"><div class="heading"><h2>Filter events</h2><a href="{path}{query}">Back to events</a></div>"#).unwrap();
+    filters(html, data, filter);
+    html.push_str("</section>");
+}
+
 fn filters(html: &mut String, data: &Snapshot, filter: Option<u64>) {
     let chosen = |id| {
         if filter == id {
@@ -31,22 +55,7 @@ fn filters(html: &mut String, data: &Snapshot, filter: Option<u64>) {
             ""
         }
     };
-    let query = if data.refresh_paused {
-        "?refresh=paused"
-    } else {
-        ""
-    };
-    if data.cards.len() > 4 {
-        let current = filter
-            .map(|id| data.name(id))
-            .unwrap_or_else(|| "All devices".into());
-        write!(
-            html,
-            r#"<details class="filter-group"><summary>Filter events · {}</summary>"#,
-            escape(&current)
-        )
-        .unwrap();
-    }
+    let query = refresh_query(data);
     write!(html,r#"<div class="filters" role="group" aria-label="Filter events"><a href="/events{query}"{}>All devices</a>"#,chosen(None)).unwrap();
     for card in &data.cards {
         let id = card.node;
@@ -59,9 +68,6 @@ fn filters(html: &mut String, data: &Snapshot, filter: Option<u64>) {
         .unwrap();
     }
     html.push_str("</div>");
-    if data.cards.len() > 4 {
-        html.push_str("</details>");
-    }
 }
 
 fn describe(card: &Card, path: Path, value: Value) -> String {
@@ -114,14 +120,22 @@ pub(super) fn changes(html: &mut String, data: &Snapshot, filter: Option<u64>, l
     {
         return;
     }
-    let path = filter
-        .map(|id| format!("/events/{id}"))
-        .unwrap_or_else(|| "/events".into());
+    let path = event_path(filter);
     if full {
         html.push_str(r#"<section class="event-page"><div class="heading"><h2>Events</h2>"#);
         refresh(html, &path, data.refresh_paused, 3);
         html.push_str("</div>");
-        if !data.cards.is_empty() {
+        if data.cards.len() > 4 {
+            let current = filter
+                .map(|id| data.name(id))
+                .unwrap_or_else(|| "All devices".into());
+            let mode = if data.refresh_paused {
+                "&amp;refresh=paused"
+            } else {
+                ""
+            };
+            write!(html, r#"<a class="filter-group" href="{path}?filter=choose{mode}">Filter events <span>{}</span></a>"#, escape(&current)).unwrap();
+        } else if !data.cards.is_empty() {
             filters(html, data, filter);
         }
     } else {

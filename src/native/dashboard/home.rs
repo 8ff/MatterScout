@@ -223,11 +223,15 @@ fn device(html: &mut String, c: &Card, data: &Snapshot, csrf: &str) {
             .filter_map(|s| unpack(s).1.strip_prefix("battery "))
             .find(|s| s.ends_with(" %"))
     {
-        format!(" · Battery {} ({})", escape(value), age(at).to_lowercase())
+        format!(
+            " · <span class=\"battery\">Battery {}</span> ({})",
+            escape(value),
+            age(at).to_lowercase()
+        )
     } else {
         String::new()
     };
-    write!(html,r#"<div class="foot"><small>{}{links}{battery}</small><a href="/device/{}" aria-label="Details and name for node {}">Details {}</a></div></article>"#,icon("automation"),c.node,c.node,icon("arrow")).unwrap();
+    write!(html,r#"<div class="foot"><small>{}<span>{links}{battery}</span></small><a href="/device/{}" aria-label="Details and name for node {}">Details {}</a></div></article>"#,icon("automation"),c.node,c.node,icon("arrow")).unwrap();
 }
 
 pub(super) fn outlet(

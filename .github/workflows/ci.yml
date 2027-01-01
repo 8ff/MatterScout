@@ -107,3 +107,4 @@ jobs:
           "$python" -m pip install --only-binary=:all: playwright==1.66.1
           "$python" -m playwright install --only-shell chromium
           "$python" tests/dashboard_layout.py
+          "$python" tests/dashboard_flow.py target/release/matter-gw

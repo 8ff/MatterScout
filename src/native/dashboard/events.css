@@ -9,10 +9,16 @@
 .filters a{max-width:100%;background:var(--paper);border:1px solid var(--control);border-radius:.5rem;padding:.7rem .95rem;font-size:.96rem;color:var(--muted);font-weight:550}
 .filters a:hover{color:var(--accent);text-decoration:none;border-color:var(--accent)}
 .filters a[aria-current]{color:var(--primary-text);background:var(--primary);border-color:var(--primary);box-shadow:var(--primary-glow)}
-.filter-group{margin-bottom:1rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:.1rem 1.2rem}
-.filter-group[open] summary{margin-bottom:.3rem}
-.filter-group[open] .filters{margin-bottom:.9rem}
-.filter-group summary{font-weight:600;font-size:.96rem;color:var(--accent);padding:.65rem 0}
+.filter-group{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.75rem;align-items:center;
+  margin-bottom:1rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+  padding:.75rem 1rem;font-size:.96rem
+}
+.filter-group span{color:var(--muted);font-weight:500;text-wrap:pretty}
+.filter-group::after{content:"";width:.5rem;height:.5rem;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+.filter-group:hover{border-color:var(--accent);text-decoration:none}
+.event-picker .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+.event-picker .filters a{display:flex;align-items:center;min-height:2.75rem;text-wrap:pretty}
 .changes{list-style:none;padding:0 1.4rem;container-type:inline-size}
 .changes li{gap:1.15rem;min-height:4.7rem;font-size:1rem;padding:.85rem 0}
 .changes li+li{border-top:1px solid var(--line)}
@@ -33,8 +39,8 @@
   .changes .event-symbol{grid-column:1;grid-row:1/3;width:2.35rem;height:2.35rem;border-radius:.5rem}
   .changes a{text-wrap:pretty}
   .changes .event-value{font-size:.96rem;color:var(--muted);grid-column:2/4;grid-row:2}
-  .changes a small{display:inline}
-  .changes a small::before{content:" · "}
+  .changes a small{display:inline-block;max-width:100%}
+  .changes a small::before{content:" · ";white-space:pre}
   .changes time{grid-row:1;grid-column:3;align-self:start;margin-top:.08rem}
 }
 @media(max-width:42rem){

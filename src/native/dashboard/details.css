@@ -34,6 +34,8 @@
 .setup-photo{border-top:1px solid var(--line);margin-top:1.65rem;padding-top:1rem}
 .setup-photo summary::after{margin-left:auto;margin-right:.3rem}
 .setup-photo form.edit{margin-top:.65rem}
+.setup-panel .setup-photo+form.edit{border-top:1px solid var(--line);margin-top:1rem;padding-top:1rem}
+.setup-panel .setup-photo+form .row{margin-top:.45rem}
 .setup-photo input{font-size:.9rem;min-height:auto;padding:.4rem}
 .setup-photo input::file-selector-button{
   border:0;border-radius:.5rem;padding:.65rem;font:inherit;font-weight:600;margin-right:.6rem;
@@ -148,11 +150,24 @@
   .detail-support button{width:100%}
 }
 @media(max-width:23.4rem){
+  .setup-guide,.setup-panel{padding-inline:.8rem}
+  .setup-photo input{font-size:.875rem;padding-inline:.25rem}
+  .setup-photo input::file-selector-button{padding-inline:.35rem;margin-right:.25rem}
   .detail-tools svg,.detail-settings a svg,.detail-support svg{display:none}
   .detail-settings .primary{padding-inline:.75rem}
   .detail-reports .outlet form{flex:auto}
+  .detail-reports .metrics{gap:.45rem;padding-inline:.65rem}
+  .detail-reports .metric+.metric{padding-left:.55rem}
+  .detail-reports .metric small{gap:.2rem}
   .detail-reports .metric strong{font-size:1.28rem}
   .detail-reports .metric .press,.detail-reports .metric .detail{font-size:.98rem}
   .setup-update a svg{display:none}
   .setup-update{gap:.1rem .45rem}
+}
+@media(max-width:19.5rem){
+  .detail-reports .metric+.metric{padding-left:0}
+  .detail-profile{grid-template-columns:1fr}
+  .detail-profile .status{grid-column:1}
+  .detail-art{display:none}
+  .detail-support button{white-space:normal}
 }

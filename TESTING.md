@@ -183,7 +183,7 @@ target/layout-check/bin/python -m playwright install --only-shell chromium
 target/layout-check/bin/python tests/dashboard_layout.py
 ```
 
-Look for `0 failed`. With JavaScript disabled, the test checks 20 widths in light and dark system modes. It flags clipping, overlap, broken mesh links, text below 14 pixels and contrast below 7:1 on solid backgrounds. It compares complete and partial support report downloads with their previews and checks for extra network requests.
+Look for `0 failed`. With JavaScript disabled, the test checks 25 widths in light and dark system modes. It flags clipping, overlapping controls, broken mesh links, text below 14 pixels and contrast below 7:1 on solid backgrounds. It checks the rule editor after each click, exercises navigation at 256 CSS pixels and compares support report downloads with their previews.
 
 - To use an installed Chromium, skip the browser download and append `--chromium /path/to/chromium` to the test command.
 - To save phone and desktop previews, append `--widths 390 1440 --screenshots target/screenshots`.
@@ -195,6 +195,13 @@ For optional Firefox and WebKit checks, reuse the same samples.
 target/layout-check/bin/python -m playwright install firefox webkit
 target/layout-check/bin/python tests/dashboard_layout.py --browser firefox
 target/layout-check/bin/python tests/dashboard_layout.py --browser webkit
+```
+
+To test the [rule workflow](tests/dashboard_flow.py) in a browser, leave port 5580 free. The test starts a temporary demo with sample devices. It creates a rule, edits it both ways, checks the light while the rule is paused and after it resumes, then confirms removal. CI runs this test against the release binary.
+
+```bash
+cargo build --locked
+target/layout-check/bin/python tests/dashboard_flow.py target/debug/matter-gw
 ```
 
 ## Check a backup offline
